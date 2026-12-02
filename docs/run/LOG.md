@@ -53,3 +53,8 @@ All times are Europe/Prague. The run is on `night-1` in the laptop checkout.
 - The ranking review reproduced two more issues: regrouping by 10s could undo the API’s diverse first four, and negative matches looked like positive picks. Discover now keeps the server order. A conflicting match shows its low-rated source when one is available, and weaker positive evidence is marked as a loose match.
 - Build, 36 unit checks and 11 Playwright cases passed. The added browser case verifies the exact first four against the returned API order and checks the named low-rating reason on a negatively scored title. Both offline judges reproduced their earlier metrics and recorded the matching scorer digest.
 - Refreshed the current screenshots at 2560px, 1600px and 390px. The next check is a clean install in an ignored directory. Remove just that scratch directory afterward.
+
+## 01:55 · Clean checkout verified
+
+- Installed dependencies in a clean archive from the pushed branch. Node 22.23.4 built it and passed 36 unit/action/judge checks and all 11 Chromium cases. Node 26.8.1 built the same clean archive and passed the 36 checks. Its credential-free test server copied the seed, reported healthy, served the React shelf, and returned 189 library rows. Removed the clean-install scratch directory after the run.
+- The current `night-1` draft is up to date. The app remains on the laptop loopback address. The final visual review and live checks are due before the 09:00 handback.
