@@ -280,6 +280,20 @@ test("a pair called about equal comes back once other votes pull it apart", () =
   assert.equal(key(nextPair(model, asked, () => 0.5)), "1:2");
 });
 
+test("about equal reopens on new evidence only, and an earlier decided vote does not hold it back", () => {
+  const games = (...r: number[]): Rated[] => r.map((rating, i) => ({ id: i + 1, rating }));
+  const make = (...rows: [number, number, Asked["outcome"]][]): Asked[] => rows.map(([left, right, outcome]) => ({ left, right, outcome }));
+  const decided = (h: Asked[]) => h.filter((v): v is Vote => v.outcome !== "skip");
+  // a gap that was already there when he said "about equal" does not bring the pair straight back
+  const first = make([3, 4, "equal"], [2, 4, "equal"], [3, 2, "equal"], [3, 1, "right"], [1, 4, "equal"]);
+  assert.notEqual(key(nextPair(fit(games(9.5, 8, 8.5, 8.5), decided(first)), first, () => 0.5)), "1:4");
+  // 9 and 8.5: a decided vote, then "about equal" at a gap of 0.21; later votes widen it to 0.8, so it comes back
+  const second = make([2, 5, "right"], [4, 1, "equal"], [5, 2, "equal"], [5, 3, "right"], [1, 2, "right"], [5, 3, "right"],
+    [2, 1, "left"], [5, 3, "right"], [1, 2, "right"], [2, 4, "left"], [1, 3, "skip"], [5, 1, "left"], [3, 5, "right"],
+    [2, 4, "equal"], [5, 1, "right"], [5, 3, "right"], [3, 2, "equal"], [1, 2, "left"], [2, 1, "equal"]);
+  assert.equal(key(nextPair(fit(games(9.5, 9, 8, 10, 8.5), decided(second)), second, () => 0.5)), "2:5");
+});
+
 test("a short session ends only when nothing is open, not because a game was just shown", () => {
   // "about equal" on the first pair; 9 vs 10 is still open even though the 9 was just on screen
   const games: Rated[] = [{ id: 1, rating: 8.5 }, { id: 2, rating: 9 }, { id: 3, rating: 10 }];

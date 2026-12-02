@@ -23,6 +23,8 @@ export const NU = 1;
 export const OPEN = 0.05;
 /** strengths closer than this are a tie: well above what the solver leaves (its gradient stops under 1e-9) */
 export const TIE = 1e-7;
+/** an "about equal" pair reopens once other votes widen its fitted gap by this much since the answer */
+export const WIDEN = 0.25;
 /** a unanimous upset is asked again at full weight for this many votes, then fades */
 export const FIRM = 4;
 /** a game shown in one of the last RECENT questions is offered less, so one game cannot fill a session */
@@ -197,8 +199,8 @@ export const calibrated = (strength: number) => Math.round(Math.min(10, Math.max
  * RECENT questions. on his shelf most pairs share a rating and score exactly 0.5, so every other answered question
  * prefers pairs rated apart, or a rematch: a pair whose net decided votes disagree with the standings order and
  * whose latest answer was not "about equal"; a rematch is discounted only by the votes that cancelled out. a pair
- * answered "about equal" is skipped unless its fitted gap is past LEVEL and wider than the ratings' own gap, when
- * other votes have pulled the two apart; then it comes back as a rematch.
+ * answered "about equal" is skipped unless its fitted gap is past LEVEL and has widened by WIDEN since that answer,
+ * when other votes have pulled the two apart; then it comes back as a rematch, discounted by its earlier equals.
  * recent exposure orders the open pairs but does not decide which are open. never offered: a
  * skipped pair; a pair answered "about equal" whose fitted gap is still under LEVEL; any pair scoring under OPEN.
  * `avoid`, the pair just answered (by default the latest answered pair in `history`), is offered only when nothing else is
@@ -213,15 +215,21 @@ export function nextPair(
   const { ids, ratings, mean, covariance } = model;
   const n = ids.length;
   const key = (a: number, b: number) => (a < b ? `${a}:${b}` : `${b}:${a}`);
-  // per pair: answers, decided answers, net decided votes for the smaller id, latest answer "equal", skipped
-  const seen = new Map<string, { answers: number; decided: number; net: number; level: boolean; skipped: boolean }>();
-  for (const { left, right, outcome } of history) {
+  // per pair: answers, decided answers, net decided votes for the smaller id, latest answer "equal" and where it
+  // sits in the history, how many "about equal" answers, skipped
+  type Seen = { answers: number; decided: number; net: number; level: boolean; levelAt: number; equals: number; skipped: boolean };
+  const seen = new Map<string, Seen>();
+  history.forEach(({ left, right, outcome }, at) => {
     const pair = key(left, right);
-    const entry = seen.get(pair) ?? { answers: 0, decided: 0, net: 0, level: false, skipped: false };
+    const entry = seen.get(pair) ?? { answers: 0, decided: 0, net: 0, level: false, levelAt: -1, equals: 0, skipped: false };
     if (outcome === "skip") entry.skipped = true;
     else {
       entry.answers += 1;
       entry.level = outcome === "equal";
+      if (entry.level) {
+        entry.levelAt = at;
+        entry.equals += 1;
+      }
       const lowerWon = (outcome === "left") === (left < right);
       if (outcome !== "equal") {
         entry.decided += 1;
@@ -229,7 +237,19 @@ export function nextPair(
       }
     }
     seen.set(pair, entry);
-  }
+  });
+  // the fitted gap of a pair right after its latest "about equal", refit from the history up to that answer.
+  // only pairs that could reopen get here, so the refits are rare
+  const games = ids.map((id, k) => ({ id, rating: ratings[k]! }));
+  const refits = new Map<number, Fit>();
+  const gapAfter = (at: number, i: number, j: number) => {
+    if (!refits.has(at)) {
+      const decided = history.slice(0, at + 1).flatMap(({ left, right, outcome }) => outcome === "skip" ? [] : [{ left, right, outcome }]);
+      refits.set(at, fit(games, decided));
+    }
+    const { mean: then } = refits.get(at)!;
+    return Math.abs(then[i]! - then[j]!);
+  };
   // parity over answered questions, so a skipped question does not use up the turn for pairs rated apart
   const crossTurn = history.filter(({ outcome }) => outcome !== "skip").length % 2 === 1;
   const recent = new Map<number, number>();
@@ -248,12 +268,14 @@ export function nextPair(
       const past = seen.get(pair);
       const gap = mean[i]! - mean[j]!;
       if (past?.skipped || (past?.level && Math.abs(gap) < LEVEL)) continue;
-      // he called them about equal, and other votes have since pulled them further apart than even their ratings
-      // put them: ask again, at full weight. a gap his ratings already explain is not a reason to ask again
-      const reopened = !!past?.level && Math.abs(gap) > Math.abs(ratings[i]! - ratings[j]!);
-      if (past?.level && !reopened) continue;
       const variance = covariance[i * n + i]! + covariance[j * n + j]! - 2 * covariance[i * n + j]!;
       const wrongOrder = normalCdf(-Math.abs(gap) / Math.sqrt(Math.max(variance, 1e-12)));
+      // he called them about equal, and other votes have since pulled them at least WIDEN further apart than they
+      // were right after that answer: new evidence, so ask again. a gap that was already there is not a reason
+      // (a pair that could not open even at full weight skips the refit)
+      const reopened = !!past?.level && wrongOrder / (1 + 2 * (past.equals - 1)) >= OPEN
+        && Math.abs(gap) >= gapAfter(past.levelAt, i, j) + WIDEN;
+      if (past?.level && !reopened) continue;
       // net counts wins for the smaller id; turn it into wins for game i
       const net = past ? (ids[i]! < ids[j]! ? past.net : -past.net) : 0;
       const standing = (k: number) => ({ id: ids[k]!, strength: mean[k]!, rating: ratings[k]! });
@@ -262,8 +284,8 @@ export function nextPair(
       // a rematch is discounted by the votes that cancelled out, so a pair that went back and forth fades; a unanimous
       // upset keeps full weight for its first FIRM votes, enough to flip a point's gap, then fades too, so a loop of
       // three games (A over B over C over A) runs out instead of being asked forever. a reopened "about equal" pair
-      // is asked once at full weight, then fades by its later answers
-      const repeats = reopened ? past!.answers - 1
+      // is asked once at full weight, then fades with each further "about equal"
+      const repeats = reopened ? past!.equals - 1
         : upset ? past!.decided - Math.abs(net) + Math.max(0, Math.abs(net) - FIRM)
         : (past?.answers ?? 0);
       const open = wrongOrder / (1 + 2 * repeats);
