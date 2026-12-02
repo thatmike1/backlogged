@@ -1,287 +1,214 @@
-import { readFileSync, writeFileSync, existsSync, mkdirSync } from "fs";
-import { dirname, join } from "path";
-import { fileURLToPath } from "url";
-import type { IgdbGame, IgdbToken, Game } from "../types/index.js";
+import { ActionError } from "oneset";
+import { z } from "zod";
+import type { GameData } from "../types/index.js";
 
-const __dirname = dirname(fileURLToPath(import.meta.url));
-const DATA_DIR = join(__dirname, "../../data");
-const TOKEN_PATH = join(DATA_DIR, "token.json");
+const tokenSchema = z.object({ access_token: z.string().min(1), expires_in: z.number().positive() });
+const nameList = z.array(z.object({ name: z.string() })).default([]);
+const imageSchema = z.object({ image_id: z.string().regex(/^[a-zA-Z0-9_]+$/) });
+const images = z.array(imageSchema).default([]);
+const gamesSchema = z.array(z.object({
+  id: z.number().int().positive(),
+  name: z.string(),
+  slug: z.string(),
+  summary: z.string().optional(),
+  storyline: z.string().optional(),
+  cover: imageSchema.optional(),
+  artworks: images,
+  screenshots: images,
+  first_release_date: z.number().int().optional(),
+  total_rating: z.number().optional(),
+  total_rating_count: z.number().int().optional(),
+  aggregated_rating: z.number().optional(),
+  aggregated_rating_count: z.number().int().optional(),
+  rating: z.number().optional(),
+  rating_count: z.number().int().optional(),
+  franchises: nameList,
+  genres: nameList,
+  themes: nameList,
+  platforms: nameList,
+  game_modes: nameList,
+  keywords: nameList,
+  player_perspectives: nameList,
+  game_type: z.object({ type: z.string() }).optional(),
+  parent_game: z.number().int().positive().optional(),
+  version_parent: z.number().int().positive().optional(),
+  involved_companies: z.array(z.object({
+    developer: z.boolean().optional(),
+    company: z.object({ name: z.string() }).optional(),
+  })).default([]),
+  similar_games: z.array(z.number().int().positive()).default([]),
+}));
 
-const TWITCH_AUTH_URL = "https://id.twitch.tv/oauth2/token";
-const IGDB_BASE_URL = "https://api.igdb.com/v4";
+const fields = `fields name, slug, summary, storyline, cover.image_id, first_release_date,
+  total_rating, total_rating_count, genres.name, themes.name, platforms.name, game_modes.name,
+  similar_games, artworks.image_id, screenshots.image_id, keywords.name, player_perspectives.name,
+  game_type.type, parent_game, version_parent, involved_companies.developer, involved_companies.company.name, franchises.name,
+  aggregated_rating, aggregated_rating_count, rating, rating_count;`;
 
-/**
- * get credentials from environment
- */
-function getCredentials(): { clientId: string; clientSecret: string } {
-  const clientId = process.env.TWITCH_CLIENT_ID;
-  const clientSecret = process.env.TWITCH_CLIENT_SECRET;
-
-  if (!clientId || !clientSecret) {
-    throw new Error(
-      "Missing TWITCH_CLIENT_ID or TWITCH_CLIENT_SECRET in environment. " +
-        "See docs/api-setup.md for setup instructions.",
-    );
-  }
-
-  return { clientId, clientSecret };
-}
-
-/**
- * load cached token from disk
- */
-function loadCachedToken(): IgdbToken | null {
-  if (!existsSync(TOKEN_PATH)) {
-    return null;
-  }
-
-  try {
-    const data = JSON.parse(readFileSync(TOKEN_PATH, "utf-8"));
-    return data as IgdbToken;
-  } catch {
-    return null;
-  }
-}
-
-/**
- * save token to disk
- */
-function saveToken(token: IgdbToken): void {
-  if (!existsSync(DATA_DIR)) {
-    mkdirSync(DATA_DIR, { recursive: true });
-  }
-  writeFileSync(TOKEN_PATH, JSON.stringify(token, null, 2));
-}
-
-/**
- * fetch a new access token from Twitch
- */
-async function fetchAccessToken(): Promise<IgdbToken> {
-  const { clientId, clientSecret } = getCredentials();
-
-  const response = await fetch(TWITCH_AUTH_URL, {
-    method: "POST",
-    headers: { "Content-Type": "application/x-www-form-urlencoded" },
-    body: new URLSearchParams({
-      client_id: clientId,
-      client_secret: clientSecret,
-      grant_type: "client_credentials",
-    }),
-  });
-
-  if (!response.ok) {
-    const text = await response.text();
-    throw new Error(`Failed to get access token: ${response.status} ${text}`);
-  }
-
-  const data = (await response.json()) as {
-    access_token: string;
-    expires_in: number;
-  };
-
-  const token: IgdbToken = {
-    accessToken: data.access_token,
-    expiresAt: Date.now() + data.expires_in * 1000 - 60000, // 1 minute buffer
-  };
-
-  saveToken(token);
-  return token;
-}
-
-/**
- * get a valid access token (from cache or fetch new)
- */
-async function getAccessToken(): Promise<string> {
-  const cached = loadCachedToken();
-
-  if (cached && cached.expiresAt > Date.now()) {
-    return cached.accessToken;
-  }
-
-  const token = await fetchAccessToken();
-  return token.accessToken;
-}
-
-/**
- * make an IGDB API request
- */
-async function igdbRequest<T>(endpoint: string, body: string): Promise<T> {
-  const { clientId } = getCredentials();
-  const accessToken = await getAccessToken();
-
-  const response = await fetch(`${IGDB_BASE_URL}/${endpoint}`, {
-    method: "POST",
-    headers: {
-      "Client-ID": clientId,
-      Authorization: `Bearer ${accessToken}`,
-      "Content-Type": "text/plain",
-    },
-    body,
-  });
-
-  if (!response.ok) {
-    const text = await response.text();
-    throw new Error(`IGDB API error: ${response.status} ${text}`);
-  }
-
-  return response.json() as Promise<T>;
-}
-
-/**
- * convert IGDB game to our format
- */
-function igdbToGame(
-  igdb: IgdbGame,
-): Omit<Game, "id" | "createdAt" | "updatedAt"> {
+function gameFromIgdb(game: z.infer<typeof gamesSchema.element>): GameData {
+  const names = (items: { name: string }[]) => items.map(({ name }) => name);
+  const image = (size: string, id: string) => `https://images.igdb.com/igdb/image/upload/t_${size}/${id}.jpg`;
   return {
-    igdbId: igdb.id,
-    name: igdb.name,
-    slug: igdb.slug,
-    summary: igdb.summary ?? null,
-    storyline: igdb.storyline ?? null,
-    coverUrl: igdb.cover?.url
-      ? `https:${igdb.cover.url.replace("t_thumb", "t_cover_big")}`
-      : null,
-    releaseDate: igdb.first_release_date ?? null,
-    rating: igdb.total_rating ?? null,
-    ratingCount: igdb.total_rating_count ?? null,
-    genres: igdb.genres?.map((g) => g.name) ?? [],
-    themes: igdb.themes?.map((t) => t.name) ?? [],
-    platforms: igdb.platforms?.map((p) => p.name) ?? [],
-    gameModes: igdb.game_modes?.map((m) => m.name) ?? [],
-    similarGames: igdb.similar_games ?? [],
+    igdbId: game.id,
+    name: game.name,
+    slug: game.slug,
+    summary: game.summary ?? null,
+    storyline: game.storyline ?? null,
+    coverUrl: game.cover ? image("cover_big", game.cover.image_id) : null,
+    releaseDate: game.first_release_date ?? null,
+    rating: game.total_rating ?? null,
+    ratingCount: game.total_rating_count ?? null,
+    genres: names(game.genres),
+    themes: names(game.themes),
+    platforms: names(game.platforms),
+    gameModes: names(game.game_modes),
+    similarGames: game.similar_games,
+    metadata: {
+      artworks: game.artworks.map(({ image_id }) => image("1080p", image_id)),
+      screenshots: game.screenshots.map(({ image_id }) => image("screenshot_big", image_id)),
+      keywords: names(game.keywords),
+      playerPerspectives: names(game.player_perspectives),
+      gameType: game.game_type?.type ?? null,
+      parentGameId: game.parent_game ?? null,
+      versionParentId: game.version_parent ?? null,
+      franchises: names(game.franchises),
+      criticRating: game.aggregated_rating ?? null,
+      criticRatingCount: game.aggregated_rating_count ?? null,
+      communityRating: game.rating ?? null,
+      communityRatingCount: game.rating_count ?? null,
+      developers: game.involved_companies.flatMap(({ developer, company }) =>
+        developer && company ? [company.name] : [],
+      ),
+    },
   };
 }
 
-/**
- * search for games by name
- */
-export async function searchGames(
-  query: string,
-  limit = 10,
-): Promise<Array<Omit<Game, "id" | "createdAt" | "updatedAt">>> {
-  const body = `
-    search "${query}";
-    fields name, slug, summary, storyline, cover.url, first_release_date,
-           total_rating, total_rating_count, genres.name, themes.name,
-           platforms.name, game_modes.name, similar_games;
-    limit ${limit};
-  `;
+export const hasIgdbCredentials = () => Boolean(process.env.TWITCH_CLIENT_ID && process.env.TWITCH_CLIENT_SECRET);
 
-  const results = await igdbRequest<IgdbGame[]>("games", body);
-  return results.map(igdbToGame);
-}
+let token: { value: string; expiresAt: number } | undefined;
+let authenticating: Promise<string> | undefined;
 
-/**
- * get a game by IGDB id
- */
-export async function getGameById(
-  igdbId: number,
-): Promise<Omit<Game, "id" | "createdAt" | "updatedAt"> | null> {
-  const body = `
-    fields name, slug, summary, storyline, cover.url, first_release_date,
-           total_rating, total_rating_count, genres.name, themes.name,
-           platforms.name, game_modes.name, similar_games;
-    where id = ${igdbId};
-  `;
-
-  const results = await igdbRequest<IgdbGame[]>("games", body);
-  return results.length > 0 ? igdbToGame(results[0]) : null;
-}
-
-/**
- * get popular games (for discovery)
- */
-export async function getPopularGames(
-  limit = 20,
-): Promise<Array<Omit<Game, "id" | "createdAt" | "updatedAt">>> {
-  const body = `
-    fields name, slug, summary, storyline, cover.url, first_release_date,
-           total_rating, total_rating_count, genres.name, themes.name,
-           platforms.name, game_modes.name, similar_games;
-    where total_rating_count > 100;
-    sort total_rating desc;
-    limit ${limit};
-  `;
-
-  const results = await igdbRequest<IgdbGame[]>("games", body);
-  return results.map(igdbToGame);
-}
-
-/**
- * get games by genre
- */
-export async function getGamesByGenre(
-  genre: string,
-  limit = 20,
-): Promise<Array<Omit<Game, "id" | "createdAt" | "updatedAt">>> {
-  // first get genre id
-  const genreResults = await igdbRequest<Array<{ id: number; name: string }>>(
-    "genres",
-    `fields id, name; where name ~ *"${genre}"*; limit 1;`,
-  );
-
-  if (genreResults.length === 0) {
-    return [];
+async function request(url: string, init: RequestInit) {
+  try {
+    return await fetch(url, { ...init, redirect: "error", signal: AbortSignal.timeout(15_000) });
+  } catch {
+    throw new ActionError(502, "igdb_unavailable", "Could not reach Twitch or IGDB.");
   }
-
-  const genreId = genreResults[0].id;
-
-  const body = `
-    fields name, slug, summary, storyline, cover.url, first_release_date,
-           total_rating, total_rating_count, genres.name, themes.name,
-           platforms.name, game_modes.name, similar_games;
-    where genres = [${genreId}] & total_rating_count > 50;
-    sort total_rating desc;
-    limit ${limit};
-  `;
-
-  const results = await igdbRequest<IgdbGame[]>("games", body);
-  return results.map(igdbToGame);
 }
 
-/**
- * get similar games to a given game
- */
-export async function getSimilarGames(
-  similarGameIds: number[],
-  limit = 10,
-): Promise<Array<Omit<Game, "id" | "createdAt" | "updatedAt">>> {
-  if (similarGameIds.length === 0) {
-    return [];
+async function decode<T extends z.ZodType>(response: Response, schema: T): Promise<z.output<T>> {
+  const payload: unknown = await response.json().catch(() => undefined);
+  const result = schema.safeParse(payload);
+  if (!result.success) throw new ActionError(502, "igdb_invalid_response", "IGDB or Twitch returned an unexpected response.");
+  return result.data;
+}
+
+async function accessToken(): Promise<string> {
+  if (token && token.expiresAt > Date.now()) return token.value;
+  if (authenticating) return authenticating;
+  const { TWITCH_CLIENT_ID: clientId, TWITCH_CLIENT_SECRET: clientSecret } = process.env;
+  if (!clientId || !clientSecret) {
+    throw new ActionError(503, "igdb_unconfigured", "Set TWITCH_CLIENT_ID and TWITCH_CLIENT_SECRET. See docs/api-setup.md.");
   }
-
-  const ids = similarGameIds.slice(0, limit).join(",");
-
-  const body = `
-    fields name, slug, summary, storyline, cover.url, first_release_date,
-           total_rating, total_rating_count, genres.name, themes.name,
-           platforms.name, game_modes.name, similar_games;
-    where id = (${ids});
-  `;
-
-  const results = await igdbRequest<IgdbGame[]>("games", body);
-  return results.map(igdbToGame);
+  authenticating = (async () => {
+    const response = await request("https://id.twitch.tv/oauth2/token", {
+      method: "POST",
+      headers: { "Content-Type": "application/x-www-form-urlencoded" },
+      body: new URLSearchParams({ client_id: clientId, client_secret: clientSecret, grant_type: "client_credentials" }),
+    });
+    if (!response.ok) throw new ActionError(502, "igdb_auth_failed", `Twitch authorization failed (HTTP ${response.status}).`);
+    const data = await decode(response, tokenSchema);
+    token = { value: data.access_token, expiresAt: Date.now() + data.expires_in * 1000 - 60_000 };
+    return token.value;
+  })();
+  try {
+    return await authenticating;
+  } finally {
+    authenticating = undefined;
+  }
 }
 
-/**
- * get recently released games
- */
-export async function getRecentGames(
-  limit = 20,
-): Promise<Array<Omit<Game, "id" | "createdAt" | "updatedAt">>> {
+let readyToStart = Promise.resolve();
+let nextStart = 0;
+const inFlight = new Set<Promise<void>>();
+
+// the shared app is limited to four starts per second and eight open IGDB requests.
+function scheduleIgdb<T>(run: () => Promise<T>, deadline: number): Promise<T> {
+  const scheduled = readyToStart.then(async () => {
+    if (inFlight.size >= 6) await Promise.race(inFlight);
+    const now = Date.now();
+    const start = Math.max(now, nextStart);
+    if (start >= deadline) throw new ActionError(503, "igdb_busy", "IGDB is busy. Try again in a moment.");
+    if (start > now) await new Promise<void>((resolve) => setTimeout(resolve, start - now));
+    if (Date.now() >= deadline) throw new ActionError(503, "igdb_busy", "IGDB is busy. Try again in a moment.");
+    nextStart = Date.now() + 270;
+    const result = run();
+    const finished = result.then(() => undefined, () => undefined).finally(() => { inFlight.delete(finished); });
+    inFlight.add(finished);
+    return { result };
+  });
+  readyToStart = scheduled.then(() => undefined, () => undefined);
+  return scheduled.then(({ result }) => result);
+}
+
+async function requestGames(query: string, deadline: number, retryAuth = true): Promise<GameData[]> {
+  const access = await accessToken();
+  const games = await scheduleIgdb(async () => {
+    const response = await request("https://api.igdb.com/v4/games", {
+      method: "POST",
+      headers: {
+        "Client-ID": process.env.TWITCH_CLIENT_ID ?? "",
+        Authorization: `Bearer ${access}`,
+        "Content-Type": "text/plain",
+        Accept: "application/json",
+      },
+      body: `${fields} ${query}`,
+    });
+    if (response.ok) return (await decode(response, gamesSchema)).map(gameFromIgdb);
+    await response.body?.cancel().catch(() => undefined);
+    if (response.status === 401 && retryAuth) return null;
+    if (response.status === 429) throw new ActionError(429, "igdb_rate_limited", "IGDB is busy. Try again in a moment.");
+    throw new ActionError(502, "igdb_request_failed", `IGDB returned HTTP ${response.status}.`);
+  }, deadline);
+  if (games) return games;
+  if (token?.value === access) token = undefined;
+  return requestGames(query, deadline, false);
+}
+
+// callers supply bounded, server-authored queries. never pass a raw action input here.
+export function igdbGames(query: string, deadline = Date.now() + 20_000): Promise<GameData[]> {
+  return requestGames(query, deadline);
+}
+
+export function searchGames(query: string, limit = 10) {
+  // apicalypse uses double-quoted search literals.
+  const title = query.replace(/["\\\x00-\x1f\x7f]/g, " ").trim();
+  return title ? igdbGames(`search "${title}"; limit ${limit};`) : Promise.resolve([]);
+}
+
+export function getGamesByIds(ids: readonly number[]) {
+  if (!ids.length) return Promise.resolve([]);
+  if (ids.length > 100 || ids.some((id) => !Number.isSafeInteger(id) || id < 1)) {
+    throw new RangeError("Expected at most 100 positive IGDB IDs.");
+  }
+  return igdbGames(`where id = (${ids.join(",")}); limit ${ids.length};`);
+}
+
+export async function getGameById(igdbId: number): Promise<GameData | null> {
+  return (await getGamesByIds([igdbId]))[0] ?? null;
+}
+
+export function getPopularGames(limit = 20) {
+  return igdbGames(`where total_rating_count > 100 & game_type = 0; sort total_rating desc; limit ${limit};`);
+}
+
+export function getRecentGames(limit = 20) {
   const now = Math.floor(Date.now() / 1000);
-  const threeMonthsAgo = now - 90 * 24 * 60 * 60;
+  const cutoff = now - 90 * 24 * 60 * 60;
+  return igdbGames(`where first_release_date > ${cutoff} & first_release_date <= ${now} & total_rating_count > 10; sort first_release_date desc; limit ${limit};`);
+}
 
-  const body = `
-    fields name, slug, summary, storyline, cover.url, first_release_date,
-           total_rating, total_rating_count, genres.name, themes.name,
-           platforms.name, game_modes.name, similar_games;
-    where first_release_date > ${threeMonthsAgo} & first_release_date < ${now} & total_rating_count > 10;
-    sort first_release_date desc;
-    limit ${limit};
-  `;
-
-  const results = await igdbRequest<IgdbGame[]>("games", body);
-  return results.map(igdbToGame);
+export function getGamesByGenre(genre: string, limit = 20) {
+  const name = genre.replace(/["\\\x00-\x1f\x7f]/g, " ").trim();
+  return name ? igdbGames(`where genres.name ~ *"${name}"* & total_rating_count > 50; sort total_rating desc; limit ${limit};`) : Promise.resolve([]);
 }

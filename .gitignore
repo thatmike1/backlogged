@@ -7,9 +7,8 @@ dist/
 # environment variables
 .env
 
-# database
-data/*.db
-data/token.json
+# runtime database, backups, credentials and verification artifacts
+/data/
 
 # IDE
 .vscode/

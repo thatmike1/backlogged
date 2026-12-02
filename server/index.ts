@@ -1,64 +1,22 @@
 import "dotenv/config";
-import express, { Request, Response, NextFunction } from "express";
-import cors from "cors";
 import { getDb } from "../src/db/index.js";
-import libraryRoutes from "./routes/library.js";
-import gamesRoutes from "./routes/games.js";
-import igdbRoutes from "./routes/igdb.js";
-import categoriesRoutes from "./routes/categories.js";
-import statsRoutes from "./routes/stats.js";
+import { createBackloggedServer } from "./app.js";
 
-const app = express();
-const PORT = 3000;
-
-/**
- * cors configuration for React frontend
- */
-app.use(
-  cors({
-    origin: ["http://localhost:5173", "http://localhost:5174"],
-    credentials: true,
-  }),
-);
-
-/**
- * parse JSON request bodies
- */
-app.use(express.json());
-
-/**
- * set database connection on app.locals for routes to access
- */
-app.locals.db = getDb();
-
-/**
- * mount API routes
- */
-app.use("/api/library", libraryRoutes);
-app.use("/api/games", gamesRoutes);
-app.use("/api/igdb", igdbRoutes);
-app.use("/api/categories", categoriesRoutes);
-app.use("/api/stats", statsRoutes);
-
-/**
- * health check endpoint
- */
-app.get("/api/health", (_req: Request, res: Response) => {
-  res.json({ success: true, data: { status: "ok" } });
+const port = Number(process.env.BACKLOGGED_PORT ?? 1370);
+if (!Number.isInteger(port) || port < 0 || port > 65535) throw new RangeError("Set a valid BACKLOGGED_PORT.");
+const store = getDb();
+const server = createBackloggedServer(store);
+server.listen(port, "127.0.0.1", () => {
+  const address = server.address();
+  if (address && typeof address !== "string") {
+    console.info(`Backlogged is listening at http://127.0.0.1:${address.port}/ (MCP at /mcp)`);
+  }
 });
 
-/**
- * error handling middleware
- */
-app.use((err: Error, _req: Request, res: Response, _next: NextFunction) => {
-  console.error("API Error:", err.message);
+function stop() {
+  server.close(() => store.close());
+  server.closeAllConnections();
+}
 
-  res.status(500).json({
-    success: false,
-    error: err.message || "Internal server error",
-  });
-});
-
-app.listen(PORT, () => {
-  console.log(`Backlogged API server running on http://localhost:${PORT}`);
-});
+process.once("SIGINT", stop);
+process.once("SIGTERM", stop);

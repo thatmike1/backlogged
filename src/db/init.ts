@@ -1,30 +1,14 @@
-import { getDb } from "./index.js";
-import { schema, defaultCategories } from "./schema.js";
+import "dotenv/config";
+import { getDb, transaction } from "./index.js";
+import { defaultCategories } from "./schema.js";
 
-/**
- * initialize database with schema and default data
- */
-function init(): void {
-  console.log("Initializing database...");
-
-  const db = getDb();
-
-  // run schema
-  db.exec(schema);
-  console.log("Schema created.");
-
-  // seed default categories
-  const insertCategory = db.prepare(
-    "INSERT OR IGNORE INTO categories (name, description, color) VALUES (?, ?, ?)",
-  );
-
-  for (const cat of defaultCategories) {
-    insertCategory.run(cat.name, cat.description, cat.color);
-  }
-  console.log("Default categories seeded.");
-
+const db = getDb();
+try {
+  const insert = db.prepare("INSERT OR IGNORE INTO categories (name, description, color) VALUES (?, ?, ?)");
+  transaction(db, () => {
+    for (const { name, description, color } of defaultCategories) insert.run(name, description, color);
+  });
+  console.info("Backlogged database initialized.");
+} finally {
   db.close();
-  console.log("Database initialized successfully!");
 }
-
-init();

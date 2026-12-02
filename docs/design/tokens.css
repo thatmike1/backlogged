@@ -1,0 +1,57 @@
+/* backlogged design tokens, lifted from the approved slice (docs/slice) and extended for the full app */
+@import url("https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,400;12..96,600;12..96,800&family=DynaPuff:wght@500;700&display=swap");
+
+:root {
+  /* ink and paper */
+  --ink: #1d1530;
+  --paper: #f4f0fb;
+  --card: #ffffff;
+  --muted: #6b6180;
+  --rule-soft: #d6cfe3;
+  --grey: #e4e1ea;
+
+  /* tier lanes: soft fill plus the strong colour the hung number is set in */
+  --t10: #ffc2b8; --t10s: #e2412f;
+  --t9: #ffe0a3;  --t9s: #c97f00;
+  --t8: #c4f0d3;  --t8s: #1f8f55;
+  --t7: #c9e3ff;  --t7s: #2a6fd1;
+  --t6: #e2d8f7;  --t6s: #7a4fd6;
+
+  /* wildcard lane: marked by texture (ink hatching), not by another pastel, so it never reads as a tier */
+  --wild: #ffffff;
+  --wild-hatch: repeating-linear-gradient(-45deg, var(--ink) 0 3px, transparent 3px 11px);
+  --wild-wash: repeating-linear-gradient(-45deg, #efeaf8 0 2px, transparent 2px 14px);
+
+  /* type */
+  --font-display: "DynaPuff", system-ui, sans-serif; /* wordmark, headings, every number */
+  --font-text: "Bricolage Grotesque", system-ui, sans-serif;
+  --fs-body: 15px;
+  --fs-small: 13px;
+  --fs-tape: 12.5px;
+  --fs-hung: 96px;      /* lane numbers at 1600 */
+  --fs-hung-xl: 120px;  /* lane numbers at 2560 */
+  --fs-hero-num: 220px; /* game page rating */
+
+  /* lines, radii, hard shadows */
+  --bw: 2px;
+  --r-sm: 5px; --r-md: 8px; --r-lg: 10px; --r-xl: 12px; --r-pill: 999px;
+  --sh-1: 3px 3px 0 var(--ink);
+  --sh-2: 4px 4px 0 var(--ink);
+  --sh-3: 6px 6px 0 var(--ink);
+  --press: translate(2px, 2px);
+  --lift: translate(-1px, -1px);
+
+  /* covers */
+  --cover-ratio: 3 / 4;
+  --cover-lg: 104px;     /* shelf, slice size */
+  --cover-md: 120px;     /* discover strips */
+  --cover-compact: 56px; /* 500+ shelf */
+  --cover-mini: 22px;    /* reason chips */
+
+  /* layout */
+  --gutter: 26px;
+  --gutter-xl: 40px;
+  --gutter-m: 16px;
+  --bp-mobile: 700px;
+  --bp-wide: 2000px;
+}

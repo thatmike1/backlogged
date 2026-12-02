@@ -1,0 +1,726 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>backlogged · slice</title>
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,400;12..96,600;12..96,800&family=DynaPuff:wght@500;700&display=swap" rel="stylesheet" />
+<style>
+:root{
+  --ink:#1d1530; --paper:#f4f0fb; --muted:#6b6180;
+  --t10:#ffc2b8; --t10s:#e2412f; --t9:#ffe0a3; --t9s:#c97f00; --t8:#c4f0d3; --t8s:#1f8f55;
+  --t7:#c9e3ff; --t7s:#2a6fd1; --t6:#e2d8f7; --t6s:#7a4fd6; --grey:#e4e1ea;
+}
+*{box-sizing:border-box;margin:0}
+body{font-family:"Bricolage Grotesque",system-ui,sans-serif;color:var(--ink);background:var(--paper);font-size:15px}
+button{font:inherit;color:inherit;cursor:pointer}
+.top{display:flex;align-items:center;gap:28px;padding:18px 28px;border-bottom:2px solid var(--ink);background:#fff;position:sticky;top:0;z-index:5}
+.mark{font-family:DynaPuff;font-weight:700;font-size:30px;letter-spacing:-.5px}
+.mark b{color:var(--t10s)}
+.menu{display:flex;border:2px solid var(--ink);box-shadow:4px 4px 0 var(--ink);border-radius:10px;overflow:hidden;background:#fff}
+.menu button{border:0;background:none;padding:9px 18px;font-weight:600}
+.menu button+button{border-left:2px solid var(--ink)}
+.menu button.on{background:var(--ink);color:#fff}
+.menu button:hover:not(.on){background:var(--t6)}
+.find{flex:1;max-width:560px;display:flex;align-items:center;gap:10px;border:2px solid var(--ink);border-radius:10px;padding:9px 14px;background:#fff}
+.find span{color:var(--muted)}
+.find kbd{margin-left:auto;font:600 12px "Bricolage Grotesque";border:1.5px solid var(--ink);border-radius:5px;padding:1px 6px}
+.stats{margin-left:auto;display:flex;gap:22px;color:var(--muted)}
+.stats strong{font-family:DynaPuff;font-size:22px;color:var(--ink);margin-right:4px}
+.wrap{display:grid;grid-template-columns:minmax(360px,26%) 1fr;min-height:calc(100vh - 74px)}
+aside{border-right:2px solid var(--ink);padding:26px 26px 40px;background:#fff}
+aside h2{font-family:DynaPuff;font-weight:700;font-size:34px;line-height:1}
+aside .lede{color:var(--muted);margin:8px 0 22px;line-height:1.45}
+.pick{display:grid;grid-template-columns:96px 1fr;gap:14px;padding:16px 0;border-top:2px dashed #d6cfe3}
+.pick.first{grid-template-columns:132px 1fr;border-top:0;padding-top:0}
+.pick img{width:100%;border-radius:8px;border:2px solid var(--ink);box-shadow:4px 4px 0 var(--ink)}
+.pick h3{font-size:20px;font-weight:800;line-height:1.15}
+.pick h3 small{font-weight:400;color:var(--muted);font-size:14px}
+.pick p{margin:8px 0 12px;line-height:1.45}
+.acts{display:flex;flex-wrap:wrap;gap:8px}
+.btn{border:2px solid var(--ink);background:#fff;border-radius:8px;padding:6px 12px;font-weight:600;font-size:14px;box-shadow:3px 3px 0 var(--ink);transition:transform .08s,box-shadow .08s}
+.btn:hover{transform:translate(-1px,-1px);box-shadow:4px 4px 0 var(--ink)}
+.btn:active{transform:translate(2px,2px);box-shadow:1px 1px 0 var(--ink)}
+.btn.ink{background:var(--ink);color:#fff}
+.btn.ghost{box-shadow:none;border-color:transparent;text-decoration:underline;text-underline-offset:3px}
+.tape{display:inline-block;background:#1d1530;color:#fff;font-size:12.5px;font-weight:600;padding:3px 8px;border-radius:3px;transform:rotate(-1.2deg);margin:6px 0 2px;letter-spacing:.2px}
+main{min-width:0}
+.tier{display:grid;grid-template-columns:150px 1fr;border-bottom:2px solid var(--ink)}
+.hang{padding:18px 0 18px 26px;display:flex;flex-direction:column}
+.num{font-family:DynaPuff;font-weight:700;font-size:96px;line-height:.85}
+.sub{font-weight:600;margin-top:10px}
+.count{color:var(--ink);opacity:.6;font-size:13.5px;margin-top:2px}
+.covers{display:flex;flex-wrap:wrap;gap:14px;padding:18px 26px 22px 6px;align-content:flex-start}
+.t10{background:var(--t10)} .t10 .num{color:var(--t10s)}
+.t9{background:var(--t9)} .t9 .num{color:var(--t9s)}
+.t8{background:var(--t8)} .t8 .num{color:var(--t8s)}
+.t7{background:var(--t7)} .t7 .num{color:var(--t7s)}
+.t6{background:var(--t6)} .t6 .num{color:var(--t6s)}
+.cv{position:relative;width:104px}
+.cv img{display:block;width:104px;height:139px;object-fit:cover;border-radius:7px;border:2px solid var(--ink);background:#fff;transition:transform .12s,box-shadow .12s}
+.cv:hover img{transform:translate(-2px,-2px);box-shadow:5px 5px 0 var(--ink)}
+.cv figcaption{font-size:12.5px;font-weight:600;line-height:1.2;margin-top:6px;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.cv .score{position:absolute;top:-8px;right:-8px;font-family:DynaPuff;font-weight:700;font-size:15px;background:#fff;border:2px solid var(--ink);border-radius:999px;min-width:32px;height:32px;display:grid;place-items:center;padding:0 5px}
+.cv .tape{position:absolute;left:-4px;top:104px;max-width:118px;font-size:11px;padding:2px 6px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.cv.open img{transform:translate(-2px,-2px);box-shadow:5px 5px 0 var(--ink)}
+.rate{position:absolute;left:-10px;top:150px;z-index:4;width:276px;background:#fff;border:2px solid var(--ink);border-radius:12px;box-shadow:6px 6px 0 var(--ink);padding:12px}
+.rate-head{font-weight:800;margin-bottom:8px}
+.chips{display:grid;grid-template-columns:repeat(6,1fr);gap:6px}
+.chip{font-family:DynaPuff;font-weight:700;border:2px solid var(--ink);background:#fff;border-radius:8px;height:34px}
+.chip:hover{background:var(--t9)}
+.chip.on{background:var(--ink);color:#fff}
+.chip.half{font-size:13px}
+.rate-status{display:flex;gap:6px;margin-top:10px}
+.st{flex:1;border:2px solid var(--ink);border-radius:999px;background:#fff;padding:4px 0;font-weight:600;font-size:13px}
+.st.on{background:var(--t8)}
+.rest{display:grid;grid-template-columns:1fr 2fr}
+.lane{background:var(--grey);padding:16px 26px 22px}
+.lane+.lane{border-left:2px solid var(--ink)}
+.lane h4{font-weight:800;font-size:17px}
+.lane h4 span{font-weight:400;color:var(--muted)}
+.minis{display:flex;flex-wrap:wrap;gap:6px;margin-top:12px}
+.minis img{width:46px;height:61px;object-fit:cover;border-radius:4px;border:1.5px solid var(--ink);filter:grayscale(1) contrast(.9);opacity:.75}
+.minis img:hover{filter:none;opacity:1}
+.note{position:fixed;right:16px;bottom:16px;background:var(--ink);color:#fff;padding:10px 14px;border-radius:10px;font-size:13px;max-width:320px;line-height:1.4}
+</style></head>
+<body>
+<div class="top">
+  <div class="mark">backlog<b>ged</b></div>
+  <nav class="menu"><button class="on">Shelf</button><button>Up next</button><button>Recall</button></nav>
+  <label class="find"><span>Add or find a game…</span><kbd>/</kbd></label>
+  <div class="stats"><span><strong>96</strong>played</span><span><strong>12</strong>waiting</span><span><strong>72</strong>never</span></div>
+</div>
+<div class="wrap">
+  <aside>
+    <h2>Up next</h2>
+    <p class="lede">Picked from your 12 waiting games against what you rated 9 and up. Tap one away and the next slides in.</p>
+    <article class="pick first">
+      <img src="https://images.igdb.com/igdb/image/upload/t_cover_big/co65ac.jpg" alt="" />
+      <div class="pick-body">
+        <h3>Outer Wilds <small>2019</small></h3>
+        <span class="tape">watched playthrough, should actually play this</span>
+        <p>Your 10s are full of worlds you poke at until they make sense: Firewatch, The Stanley Parable, Deus Ex. This is the purest version of that, and you already know you should.</p>
+        <div class="acts"><button class="btn ink">Start it</button><button class="btn">Not for me</button><button class="btn ghost">Already played</button></div>
+      </div>
+    </article><article class="pick">
+      <img src="https://images.igdb.com/igdb/image/upload/t_cover_big/co2e3z.jpg" alt="" />
+      <div class="pick-body">
+        <h3>Sleeping Dogs <small>2012</small></h3>
+        <span class="tape">watched videos, looks great</span>
+        <p>Open-world crime with real melee. GTA V and Mad Max-style brawling sit high on your shelf, and it's short enough to finish.</p>
+        <div class="acts"><button class="btn ink">Start it</button><button class="btn">Not for me</button><button class="btn ghost">Already played</button></div>
+      </div>
+    </article><article class="pick">
+      <img src="https://images.igdb.com/igdb/image/upload/t_cover_big/co5ziw.jpg" alt="" />
+      <div class="pick-body">
+        <h3>The Last of Us Part II <small>2020</small></h3>
+        <span class="tape">have a note on desk to play it</span>
+        <p>There's a note on your desk. Story-first like Ghost of Tsushima and RDR2, the two you said go past 10.</p>
+        <div class="acts"><button class="btn ink">Start it</button><button class="btn">Not for me</button><button class="btn ghost">Already played</button></div>
+      </div>
+    </article>
+  </aside>
+  <main>
+    <section class="tier t10">
+      <header class="hang"><span class="num">10</span><span class="sub">the canon</span><span class="count">24 games</span></header>
+      <div class="covers"><figure class="cv" title="Assassin's Creed III">
+    <img src="https://images.igdb.com/igdb/image/upload/t_cover_big/co1xii.jpg" alt="" loading="lazy" />
+    <span class="score">10</span>
+    <span class="tape">nostalgia PS3 classic</span>
+    <figcaption>Assassin's Creed III</figcaption>
+    
+  </figure><figure class="cv" title="Baldur's Gate III">
+    <img src="https://images.igdb.com/igdb/image/upload/t_cover_big/co670h.jpg" alt="" loading="lazy" />
+    <span class="score">10</span>
+    <span class="tape">masterpiece, loved it</span>
+    <figcaption>Baldur's Gate III</figcaption>
+    
+  </figure><figure class="cv" title="Deus Ex: Human Revolution">
+    <img src="https://images.igdb.com/igdb/image/upload/t_cover_big/co1rd2.jpg" alt="" loading="lazy" />
+    <span class="score">10</span>
+    <span class="tape">not sure if finished, could maybe replay</span>
+    <figcaption>Deus Ex: Human Revolution</figcaption>
+    
+  </figure><figure class="cv" title="Dishonored">
+    <img src="https://images.igdb.com/igdb/image/upload/t_cover_big/coabgu.jpg" alt="" loading="lazy" />
+    <span class="score">10</span>
+    <span class="tape">biased nostalgia, absolute classic</span>
+    <figcaption>Dishonored</figcaption>
+    
+  </figure><figure class="cv" title="Dishonored 2">
+    <img src="https://images.igdb.com/igdb/image/upload/t_cover_big/co9e29.jpg" alt="" loading="lazy" />
+    <span class="score">10</span>
+    <span class="tape">biased nostalgia</span>
+    <figcaption>Dishonored 2</figcaption>
+    
+  </figure><figure class="cv" title="Dishonored: Death of the Outsider">
+    <img src="https://images.igdb.com/igdb/image/upload/t_cover_big/co5pd2.jpg" alt="" loading="lazy" />
+    <span class="score">10</span>
+    <span class="tape">biased nostalgia</span>
+    <figcaption>Dishonored: Death of the Outsider</figcaption>
+    
+  </figure><figure class="cv" title="Firewatch">
+    <img src="https://images.igdb.com/igdb/image/upload/t_cover_big/co1m35.jpg" alt="" loading="lazy" />
+    <span class="score">10</span>
+    <span class="tape">absolute banger</span>
+    <figcaption>Firewatch</figcaption>
+    
+  </figure><figure class="cv" title="Ghost of Tsushima">
+    <img src="https://images.igdb.com/igdb/image/upload/t_cover_big/co2crj.jpg" alt="" loading="lazy" />
+    <span class="score">10</span>
+    <span class="tape">loved it way too much</span>
+    <figcaption>Ghost of Tsushima</figcaption>
+    
+  </figure><figure class="cv" title="Grand Theft Auto V">
+    <img src="https://images.igdb.com/igdb/image/upload/t_cover_big/co2lbd.jpg" alt="" loading="lazy" />
+    <span class="score">10</span>
+    <span class="tape">countless hours of fun</span>
+    <figcaption>Grand Theft Auto V</figcaption>
+    
+  </figure><figure class="cv" title="Hitman">
+    <img src="https://images.igdb.com/igdb/image/upload/t_cover_big/co2fgr.jpg" alt="" loading="lazy" />
+    <span class="score">10</span>
+    <span class="tape">love the speedruns</span>
+    <figcaption>Hitman</figcaption>
+    
+  </figure><figure class="cv" title="Hitman 2">
+    <img src="https://images.igdb.com/igdb/image/upload/t_cover_big/co2qcq.jpg" alt="" loading="lazy" />
+    <span class="score">10</span>
+    <span class="tape">love the speedruns</span>
+    <figcaption>Hitman 2</figcaption>
+    
+  </figure><figure class="cv" title="Hitman 3">
+    <img src="https://images.igdb.com/igdb/image/upload/t_cover_big/co29lt.jpg" alt="" loading="lazy" />
+    <span class="score">10</span>
+    <span class="tape">love the speedruns</span>
+    <figcaption>Hitman 3</figcaption>
+    
+  </figure><figure class="cv" title="Kingdom Come: Deliverance II">
+    <img src="https://images.igdb.com/igdb/image/upload/t_cover_big/co8qmv.jpg" alt="" loading="lazy" />
+    <span class="score">10</span>
+    
+    <figcaption>Kingdom Come: Deliverance II</figcaption>
+    
+  </figure><figure class="cv" title="Mafia II">
+    <img src="https://images.igdb.com/igdb/image/upload/t_cover_big/co2n13.jpg" alt="" loading="lazy" />
+    <span class="score">10</span>
+    
+    <figcaption>Mafia II</figcaption>
+    
+  </figure><figure class="cv" title="Mafia: Definitive Edition">
+    <img src="https://images.igdb.com/igdb/image/upload/t_cover_big/co26vl.jpg" alt="" loading="lazy" />
+    <span class="score">10</span>
+    
+    <figcaption>Mafia: Definitive Edition</figcaption>
+    
+  </figure><figure class="cv" title="Minecraft">
+    <img src="https://images.igdb.com/igdb/image/upload/t_cover_big/co8fu7.jpg" alt="" loading="lazy" />
+    <span class="score">10</span>
+    <span class="tape">come on bro</span>
+    <figcaption>Minecraft</figcaption>
+    
+  </figure><figure class="cv" title="Red Dead Redemption 2">
+    <img src="https://images.igdb.com/igdb/image/upload/t_cover_big/co1q1f.jpg" alt="" loading="lazy" />
+    <span class="score">10</span>
+    <span class="tape">would go beyond 10, masterpiece</span>
+    <figcaption>Red Dead Redemption 2</figcaption>
+    
+  </figure><figure class="cv" title="Slay the Spire">
+    <img src="https://images.igdb.com/igdb/image/upload/t_cover_big/co1iyf.jpg" alt="" loading="lazy" />
+    <span class="score">10</span>
+    <span class="tape">looooove this</span>
+    <figcaption>Slay the Spire</figcaption>
+    
+  </figure><figure class="cv" title="Split Fiction">
+    <img src="https://images.igdb.com/igdb/image/upload/t_cover_big/co95gf.jpg" alt="" loading="lazy" />
+    <span class="score">10</span>
+    <span class="tape">great co-op with gf</span>
+    <figcaption>Split Fiction</figcaption>
+    
+  </figure><figure class="cv" title="The Stanley Parable">
+    <img src="https://images.igdb.com/igdb/image/upload/t_cover_big/co1rc9.jpg" alt="" loading="lazy" />
+    <span class="score">10</span>
+    <span class="tape">love it</span>
+    <figcaption>The Stanley Parable</figcaption>
+    
+  </figure><figure class="cv" title="The Witcher 3: Wild Hunt">
+    <img src="https://images.igdb.com/igdb/image/upload/t_cover_big/coaarl.jpg" alt="" loading="lazy" />
+    <span class="score">10</span>
+    <span class="tape">would go beyond 10, masterpiece</span>
+    <figcaption>The Witcher 3: Wild Hunt</figcaption>
+    
+  </figure><figure class="cv" title="Titanfall 2">
+    <img src="https://images.igdb.com/igdb/image/upload/t_cover_big/fhbeilnghyhhmjqhinqa.jpg" alt="" loading="lazy" />
+    <span class="score">10</span>
+    
+    <figcaption>Titanfall 2</figcaption>
+    
+  </figure><figure class="cv" title="Watch Dogs">
+    <img src="https://images.igdb.com/igdb/image/upload/t_cover_big/co2p5w.jpg" alt="" loading="lazy" />
+    <span class="score">10</span>
+    
+    <figcaption>Watch Dogs</figcaption>
+    
+  </figure><figure class="cv" title="Watch Dogs 2">
+    <img src="https://images.igdb.com/igdb/image/upload/t_cover_big/co2p3j.jpg" alt="" loading="lazy" />
+    <span class="score">10</span>
+    
+    <figcaption>Watch Dogs 2</figcaption>
+    
+  </figure></div>
+    </section><section class="tier t9">
+      <header class="hang"><span class="num">9</span><span class="sub">would replay</span><span class="count">19 games</span></header>
+      <div class="covers"><figure class="cv" title="Dragon Age: Inquisition">
+    <img src="https://images.igdb.com/igdb/image/upload/t_cover_big/co2mvy.jpg" alt="" loading="lazy" />
+    <span class="score">9.75</span>
+    
+    <figcaption>Dragon Age: Inquisition</figcaption>
+    
+  </figure><figure class="cv" title="A Way Out">
+    <img src="https://images.igdb.com/igdb/image/upload/t_cover_big/co1vca.jpg" alt="" loading="lazy" />
+    <span class="score">9.5</span>
+    <span class="tape">great co-op with gf</span>
+    <figcaption>A Way Out</figcaption>
+    
+  </figure><figure class="cv open" title="Deathloop">
+    <img src="https://images.igdb.com/igdb/image/upload/t_cover_big/co4nzt.jpg" alt="" loading="lazy" />
+    <span class="score">9.5</span>
+    <span class="tape">a bit clunky sometimes</span>
+    <figcaption>Deathloop</figcaption>
+    <div class="rate" role="group" aria-label="Rate Deathloop">
+        <div class="rate-head">Rate Deathloop</div>
+        <div class="chips"><button class="chip">1</button><button class="chip">2</button><button class="chip">3</button><button class="chip">4</button><button class="chip">5</button><button class="chip">6</button><button class="chip">7</button><button class="chip">8</button><button class="chip on">9</button><button class="chip">10</button><button class="chip half on">+½</button></div>
+        <div class="rate-status"><button class="st on">Played</button><button class="st">Playing</button><button class="st">Dropped</button></div>
+      </div>
+  </figure><figure class="cv" title="Grand Theft Auto IV">
+    <img src="https://images.igdb.com/igdb/image/upload/t_cover_big/co2lbv.jpg" alt="" loading="lazy" />
+    <span class="score">9.5</span>
+    
+    <figcaption>Grand Theft Auto IV</figcaption>
+    
+  </figure><figure class="cv" title="Max Payne 3">
+    <img src="https://images.igdb.com/igdb/image/upload/t_cover_big/co2mjo.jpg" alt="" loading="lazy" />
+    <span class="score">9.5</span>
+    
+    <figcaption>Max Payne 3</figcaption>
+    
+  </figure><figure class="cv" title="Saints Row: The Third">
+    <img src="https://images.igdb.com/igdb/image/upload/t_cover_big/co2634.jpg" alt="" loading="lazy" />
+    <span class="score">9.5</span>
+    
+    <figcaption>Saints Row: The Third</figcaption>
+    
+  </figure><figure class="cv" title="SuperHot">
+    <img src="https://images.igdb.com/igdb/image/upload/t_cover_big/co7ybp.jpg" alt="" loading="lazy" />
+    <span class="score">9.5</span>
+    
+    <figcaption>SuperHot</figcaption>
+    
+  </figure><figure class="cv" title="Assassin's Creed Odyssey">
+    <img src="https://images.igdb.com/igdb/image/upload/t_cover_big/co2nul.jpg" alt="" loading="lazy" />
+    <span class="score">9</span>
+    
+    <figcaption>Assassin's Creed Odyssey</figcaption>
+    
+  </figure><figure class="cv" title="Assassin's Creed Unity">
+    <img src="https://images.igdb.com/igdb/image/upload/t_cover_big/co1xiq.jpg" alt="" loading="lazy" />
+    <span class="score">9</span>
+    <span class="tape">very beautiful</span>
+    <figcaption>Assassin's Creed Unity</figcaption>
+    
+  </figure><figure class="cv" title="Cyberpunk 2077">
+    <img src="https://images.igdb.com/igdb/image/upload/t_cover_big/coaih8.jpg" alt="" loading="lazy" />
+    <span class="score">9</span>
+    
+    <figcaption>Cyberpunk 2077</figcaption>
+    
+  </figure><figure class="cv" title="Dead Cells">
+    <img src="https://images.igdb.com/igdb/image/upload/t_cover_big/co7jfv.jpg" alt="" loading="lazy" />
+    <span class="score">9</span>
+    <span class="tape">great roguelike</span>
+    <figcaption>Dead Cells</figcaption>
+    
+  </figure><figure class="cv" title="Deus Ex: Mankind Divided">
+    <img src="https://images.igdb.com/igdb/image/upload/t_cover_big/co25jt.jpg" alt="" loading="lazy" />
+    <span class="score">9</span>
+    <span class="tape">breath of fresh air, Prague setting</span>
+    <figcaption>Deus Ex: Mankind Divided</figcaption>
+    
+  </figure><figure class="cv" title="Forza Horizon 5">
+    <img src="https://images.igdb.com/igdb/image/upload/t_cover_big/co3ofx.jpg" alt="" loading="lazy" />
+    <span class="score">9</span>
+    <span class="tape">only racing game I like</span>
+    <figcaption>Forza Horizon 5</figcaption>
+    
+  </figure><figure class="cv" title="Grow Home">
+    <img src="https://images.igdb.com/igdb/image/upload/t_cover_big/co217x.jpg" alt="" loading="lazy" />
+    <span class="score">9</span>
+    <span class="tape">great series with red robot BUD</span>
+    <figcaption>Grow Home</figcaption>
+    
+  </figure><figure class="cv" title="Infamous: Second Son">
+    <img src="https://images.igdb.com/igdb/image/upload/t_cover_big/co1izy.jpg" alt="" loading="lazy" />
+    <span class="score">9</span>
+    <span class="tape">loved the letsplay, PS exclusive sadly</span>
+    <figcaption>Infamous: Second Son</figcaption>
+    
+  </figure><figure class="cv" title="Life is Strange">
+    <img src="https://images.igdb.com/igdb/image/upload/t_cover_big/co1r8e.jpg" alt="" loading="lazy" />
+    <span class="score">9</span>
+    
+    <figcaption>Life is Strange</figcaption>
+    
+  </figure><figure class="cv" title="Middle-earth: Shadow of Mordor">
+    <img src="https://images.igdb.com/igdb/image/upload/t_cover_big/co20pd.jpg" alt="" loading="lazy" />
+    <span class="score">9</span>
+    <span class="tape">great nemesis system</span>
+    <figcaption>Middle-earth: Shadow of Mordor</figcaption>
+    
+  </figure><figure class="cv" title="Middle-earth: Shadow of War">
+    <img src="https://images.igdb.com/igdb/image/upload/t_cover_big/co20pq.jpg" alt="" loading="lazy" />
+    <span class="score">9</span>
+    <span class="tape">great nemesis system</span>
+    <figcaption>Middle-earth: Shadow of War</figcaption>
+    
+  </figure><figure class="cv" title="The Last of Us">
+    <img src="https://images.igdb.com/igdb/image/upload/t_cover_big/co1r7f.jpg" alt="" loading="lazy" />
+    <span class="score">9</span>
+    <span class="tape">surprisingly enjoyed even tho scary at times</span>
+    <figcaption>The Last of Us</figcaption>
+    
+  </figure></div>
+    </section><section class="tier t8">
+      <header class="hang"><span class="num">8</span><span class="sub">really good</span><span class="count">22 games</span></header>
+      <div class="covers"><figure class="cv" title="It Takes Two">
+    <img src="https://images.igdb.com/igdb/image/upload/t_cover_big/co2t97.jpg" alt="" loading="lazy" />
+    <span class="score">8.5</span>
+    <span class="tape">great with gf</span>
+    <figcaption>It Takes Two</figcaption>
+    
+  </figure><figure class="cv" title="Kingdom Come: Deliverance">
+    <img src="https://images.igdb.com/igdb/image/upload/t_cover_big/co4aqi.jpg" alt="" loading="lazy" />
+    <span class="score">8.5</span>
+    
+    <figcaption>Kingdom Come: Deliverance</figcaption>
+    
+  </figure><figure class="cv" title="Mirror's Edge Catalyst">
+    <img src="https://images.igdb.com/igdb/image/upload/t_cover_big/co28r2.jpg" alt="" loading="lazy" />
+    <span class="score">8.5</span>
+    <span class="tape">liked this one more than original</span>
+    <figcaption>Mirror's Edge Catalyst</figcaption>
+    
+  </figure><figure class="cv" title="Portal 2">
+    <img src="https://images.igdb.com/igdb/image/upload/t_cover_big/co1rs4.jpg" alt="" loading="lazy" />
+    <span class="score">8.5</span>
+    
+    <figcaption>Portal 2</figcaption>
+    
+  </figure><figure class="cv" title="Saints Row IV">
+    <img src="https://images.igdb.com/igdb/image/upload/t_cover_big/co1nrn.jpg" alt="" loading="lazy" />
+    <span class="score">8.5</span>
+    
+    <figcaption>Saints Row IV</figcaption>
+    
+  </figure><figure class="cv" title="The Elder Scrolls V: Skyrim">
+    <img src="https://images.igdb.com/igdb/image/upload/t_cover_big/co1tnw.jpg" alt="" loading="lazy" />
+    <span class="score">8.5</span>
+    <span class="tape">who doesnt love this, bethesda classic</span>
+    <figcaption>The Elder Scrolls V: Skyrim</figcaption>
+    
+  </figure><figure class="cv" title="Vampire Survivors">
+    <img src="https://images.igdb.com/igdb/image/upload/t_cover_big/co4bzv.jpg" alt="" loading="lazy" />
+    <span class="score">8.5</span>
+    <span class="tape">played early before these took off, super cool</span>
+    <figcaption>Vampire Survivors</figcaption>
+    
+  </figure><figure class="cv" title="Assassin's Creed Valhalla">
+    <img src="https://images.igdb.com/igdb/image/upload/t_cover_big/co2ed3.jpg" alt="" loading="lazy" />
+    <span class="score">8</span>
+    <span class="tape">a bit drawn out</span>
+    <figcaption>Assassin's Creed Valhalla</figcaption>
+    
+  </figure><figure class="cv" title="Batman: Arkham Asylum">
+    <img src="https://images.igdb.com/igdb/image/upload/t_cover_big/co1voj.jpg" alt="" loading="lazy" />
+    <span class="score">8</span>
+    
+    <figcaption>Batman: Arkham Asylum</figcaption>
+    
+  </figure><figure class="cv" title="Batman: Arkham City">
+    <img src="https://images.igdb.com/igdb/image/upload/t_cover_big/co1voh.jpg" alt="" loading="lazy" />
+    <span class="score">8</span>
+    
+    <figcaption>Batman: Arkham City</figcaption>
+    
+  </figure><figure class="cv" title="Borderlands 3">
+    <img src="https://images.igdb.com/igdb/image/upload/t_cover_big/co20r3.jpg" alt="" loading="lazy" />
+    <span class="score">8</span>
+    <span class="tape">before the series went downhill</span>
+    <figcaption>Borderlands 3</figcaption>
+    
+  </figure><figure class="cv" title="Brotato">
+    <img src="https://images.igdb.com/igdb/image/upload/t_cover_big/coaauv.jpg" alt="" loading="lazy" />
+    <span class="score">8</span>
+    <span class="tape">megabonk vibes</span>
+    <figcaption>Brotato</figcaption>
+    
+  </figure><figure class="cv" title="Dying Light">
+    <img src="https://images.igdb.com/igdb/image/upload/t_cover_big/co65yq.jpg" alt="" loading="lazy" />
+    <span class="score">8</span>
+    
+    <figcaption>Dying Light</figcaption>
+    
+  </figure><figure class="cv" title="Fallout 4">
+    <img src="https://images.igdb.com/igdb/image/upload/t_cover_big/co1yc6.jpg" alt="" loading="lazy" />
+    <span class="score">8</span>
+    <span class="tape">bethesda open world goodness</span>
+    <figcaption>Fallout 4</figcaption>
+    
+  </figure><figure class="cv" title="Forza Horizon 4">
+    <img src="https://images.igdb.com/igdb/image/upload/t_cover_big/co2e1a.jpg" alt="" loading="lazy" />
+    <span class="score">8</span>
+    
+    <figcaption>Forza Horizon 4</figcaption>
+    
+  </figure><figure class="cv" title="Half-Life 2">
+    <img src="https://images.igdb.com/igdb/image/upload/t_cover_big/co1nmw.jpg" alt="" loading="lazy" />
+    <span class="score">8</span>
+    <span class="tape">only played a bit, love source games for nostalgia</span>
+    <figcaption>Half-Life 2</figcaption>
+    
+  </figure><figure class="cv" title="Hogwarts Legacy">
+    <img src="https://images.igdb.com/igdb/image/upload/t_cover_big/coaav6.jpg" alt="" loading="lazy" />
+    <span class="score">8</span>
+    
+    <figcaption>Hogwarts Legacy</figcaption>
+    
+  </figure><figure class="cv" title="Just Cause 3">
+    <img src="https://images.igdb.com/igdb/image/upload/t_cover_big/coab5n.jpg" alt="" loading="lazy" />
+    <span class="score">8</span>
+    
+    <figcaption>Just Cause 3</figcaption>
+    
+  </figure><figure class="cv" title="Just Cause 4">
+    <img src="https://images.igdb.com/igdb/image/upload/t_cover_big/co27or.jpg" alt="" loading="lazy" />
+    <span class="score">8</span>
+    
+    <figcaption>Just Cause 4</figcaption>
+    
+  </figure><figure class="cv" title="Metal Gear Solid V: The Phantom Pain">
+    <img src="https://images.igdb.com/igdb/image/upload/t_cover_big/co1v85.jpg" alt="" loading="lazy" />
+    <span class="score">8</span>
+    <span class="tape">didnt finish but watched full letsplay</span>
+    <figcaption>Metal Gear Solid V: The Phantom Pain</figcaption>
+    
+  </figure><figure class="cv" title="Mirror's Edge">
+    <img src="https://images.igdb.com/igdb/image/upload/t_cover_big/co5gbw.jpg" alt="" loading="lazy" />
+    <span class="score">8</span>
+    
+    <figcaption>Mirror's Edge</figcaption>
+    
+  </figure><figure class="cv" title="The Outer Worlds">
+    <img src="https://images.igdb.com/igdb/image/upload/t_cover_big/co2eew.jpg" alt="" loading="lazy" />
+    <span class="score">8</span>
+    
+    <figcaption>The Outer Worlds</figcaption>
+    
+  </figure></div>
+    </section><section class="tier t7">
+      <header class="hang"><span class="num">7</span><span class="sub">fine, glad I played</span><span class="count">17 games</span></header>
+      <div class="covers"><figure class="cv" title="Far Cry 4: Ultimate Kyrat Edition">
+    <img src="https://images.igdb.com/igdb/image/upload/t_cover_big/co2nm7.jpg" alt="" loading="lazy" />
+    <span class="score">7.5</span>
+    
+    <figcaption>Far Cry 4: Ultimate Kyrat Edition</figcaption>
+    
+  </figure><figure class="cv" title="Far Cry 5">
+    <img src="https://images.igdb.com/igdb/image/upload/t_cover_big/co21a6.jpg" alt="" loading="lazy" />
+    <span class="score">7.5</span>
+    
+    <figcaption>Far Cry 5</figcaption>
+    
+  </figure><figure class="cv" title="Far Cry 6">
+    <img src="https://images.igdb.com/igdb/image/upload/t_cover_big/co2npg.jpg" alt="" loading="lazy" />
+    <span class="score">7.5</span>
+    
+    <figcaption>Far Cry 6</figcaption>
+    
+  </figure><figure class="cv" title="Hades">
+    <img src="https://images.igdb.com/igdb/image/upload/t_cover_big/co39vc.jpg" alt="" loading="lazy" />
+    <span class="score">7.5</span>
+    <span class="tape">solid roguelike</span>
+    <figcaption>Hades</figcaption>
+    
+  </figure><figure class="cv" title="Monster Train">
+    <img src="https://images.igdb.com/igdb/image/upload/t_cover_big/co8tqp.jpg" alt="" loading="lazy" />
+    <span class="score">7.5</span>
+    
+    <figcaption>Monster Train</figcaption>
+    
+  </figure><figure class="cv" title="Portal">
+    <img src="https://images.igdb.com/igdb/image/upload/t_cover_big/coay61.jpg" alt="" loading="lazy" />
+    <span class="score">7.5</span>
+    
+    <figcaption>Portal</figcaption>
+    
+  </figure><figure class="cv" title="Rise of the Tomb Raider">
+    <img src="https://images.igdb.com/igdb/image/upload/t_cover_big/co1rqa.jpg" alt="" loading="lazy" />
+    <span class="score">7.5</span>
+    
+    <figcaption>Rise of the Tomb Raider</figcaption>
+    
+  </figure><figure class="cv" title="Shadow of the Tomb Raider">
+    <img src="https://images.igdb.com/igdb/image/upload/t_cover_big/co1vcn.jpg" alt="" loading="lazy" />
+    <span class="score">7.5</span>
+    
+    <figcaption>Shadow of the Tomb Raider</figcaption>
+    
+  </figure><figure class="cv" title="Starfield">
+    <img src="https://images.igdb.com/igdb/image/upload/t_cover_big/co39vv.jpg" alt="" loading="lazy" />
+    <span class="score">7.5</span>
+    <span class="tape">classic bethesda vibes</span>
+    <figcaption>Starfield</figcaption>
+    
+  </figure><figure class="cv" title="BioShock Infinite">
+    <img src="https://images.igdb.com/igdb/image/upload/t_cover_big/co2n12.jpg" alt="" loading="lazy" />
+    <span class="score">7</span>
+    
+    <figcaption>BioShock Infinite</figcaption>
+    
+  </figure><figure class="cv" title="Celeste">
+    <img src="https://images.igdb.com/igdb/image/upload/t_cover_big/co3byy.jpg" alt="" loading="lazy" />
+    <span class="score">7</span>
+    <span class="tape">was too high to be good at it</span>
+    <figcaption>Celeste</figcaption>
+    
+  </figure><figure class="cv" title="Divinity: Original Sin II">
+    <img src="https://images.igdb.com/igdb/image/upload/t_cover_big/co1y5v.jpg" alt="" loading="lazy" />
+    <span class="score">7</span>
+    <span class="tape">couldn't get into it after BG3 mechanics</span>
+    <figcaption>Divinity: Original Sin II</figcaption>
+    
+  </figure><figure class="cv" title="Far Cry 3">
+    <img src="https://images.igdb.com/igdb/image/upload/t_cover_big/co1vpd.jpg" alt="" loading="lazy" />
+    <span class="score">7</span>
+    <span class="tape">not sure if played, cool game</span>
+    <figcaption>Far Cry 3</figcaption>
+    
+  </figure><figure class="cv" title="Inside">
+    <img src="https://images.igdb.com/igdb/image/upload/t_cover_big/co2fca.jpg" alt="" loading="lazy" />
+    <span class="score">7</span>
+    <span class="tape">watched letsplay</span>
+    <figcaption>Inside</figcaption>
+    
+  </figure><figure class="cv" title="Limbo">
+    <img src="https://images.igdb.com/igdb/image/upload/t_cover_big/co1qrs.jpg" alt="" loading="lazy" />
+    <span class="score">7</span>
+    <span class="tape">didnt finish</span>
+    <figcaption>Limbo</figcaption>
+    
+  </figure><figure class="cv" title="Terraria">
+    <img src="https://images.igdb.com/igdb/image/upload/t_cover_big/coaamg.jpg" alt="" loading="lazy" />
+    <span class="score">7</span>
+    <span class="tape">surface level, way too deep</span>
+    <figcaption>Terraria</figcaption>
+    
+  </figure><figure class="cv" title="Thief">
+    <img src="https://images.igdb.com/igdb/image/upload/t_cover_big/co22nc.jpg" alt="" loading="lazy" />
+    <span class="score">7</span>
+    <span class="tape">tried playing but enjoyed letsplay more</span>
+    <figcaption>Thief</figcaption>
+    
+  </figure></div>
+    </section><section class="tier t6">
+      <header class="hang"><span class="num">6</span><span class="sub">and below</span><span class="count">14 games</span></header>
+      <div class="covers"><figure class="cv" title="Assassin's Creed Origins">
+    <img src="https://images.igdb.com/igdb/image/upload/t_cover_big/co1rbe.jpg" alt="" loading="lazy" />
+    <span class="score">6.5</span>
+    <span class="tape">didnt finish, looked cool</span>
+    <figcaption>Assassin's Creed Origins</figcaption>
+    
+  </figure><figure class="cv" title="The Elder Scrolls IV: Oblivion">
+    <img src="https://images.igdb.com/igdb/image/upload/t_cover_big/co8fpz.jpg" alt="" loading="lazy" />
+    <span class="score">6.5</span>
+    <span class="tape">played remaster a bit</span>
+    <figcaption>The Elder Scrolls IV: Oblivion</figcaption>
+    
+  </figure><figure class="cv" title="Uncharted 4: A Thief's End">
+    <img src="https://images.igdb.com/igdb/image/upload/t_cover_big/co1r7h.jpg" alt="" loading="lazy" />
+    <span class="score">6.5</span>
+    <span class="tape">watched letsplay, looked cool</span>
+    <figcaption>Uncharted 4: A Thief's End</figcaption>
+    
+  </figure><figure class="cv" title="Deep Rock Galactic">
+    <img src="https://images.igdb.com/igdb/image/upload/t_cover_big/coaat4.jpg" alt="" loading="lazy" />
+    <span class="score">6</span>
+    <span class="tape">gets repetitive too fast</span>
+    <figcaption>Deep Rock Galactic</figcaption>
+    
+  </figure><figure class="cv" title="Far Cry New Dawn">
+    <img src="https://images.igdb.com/igdb/image/upload/t_cover_big/co1vpg.jpg" alt="" loading="lazy" />
+    <span class="score">6</span>
+    <span class="tape">too wild</span>
+    <figcaption>Far Cry New Dawn</figcaption>
+    
+  </figure><figure class="cv" title="Hades II">
+    <img src="https://images.igdb.com/igdb/image/upload/t_cover_big/coaknx.jpg" alt="" loading="lazy" />
+    <span class="score">6</span>
+    <span class="tape">Early Access - didn't enjoy as much as the first</span>
+    <figcaption>Hades II</figcaption>
+    
+  </figure><figure class="cv" title="Mafia III">
+    <img src="https://images.igdb.com/igdb/image/upload/t_cover_big/co2mll.jpg" alt="" loading="lazy" />
+    <span class="score">6</span>
+    
+    <figcaption>Mafia III</figcaption>
+    
+  </figure><figure class="cv" title="Overcooked! 2">
+    <img src="https://images.igdb.com/igdb/image/upload/t_cover_big/coasbb.jpg" alt="" loading="lazy" />
+    <span class="score">6</span>
+    <span class="tape">played with gf</span>
+    <figcaption>Overcooked! 2</figcaption>
+    
+  </figure><figure class="cv" title="Far Cry: Primal">
+    <img src="https://images.igdb.com/igdb/image/upload/t_cover_big/co28ha.jpg" alt="" loading="lazy" />
+    <span class="score">5</span>
+    <span class="tape">missed guns</span>
+    <figcaption>Far Cry: Primal</figcaption>
+    
+  </figure><figure class="cv" title="Sunset Overdrive">
+    <img src="https://images.igdb.com/igdb/image/upload/t_cover_big/co20td.jpg" alt="" loading="lazy" />
+    <span class="score">5</span>
+    <span class="tape">watched letsplay, didnt enjoy enough</span>
+    <figcaption>Sunset Overdrive</figcaption>
+    
+  </figure><figure class="cv" title="Wolfenstein: The New Order">
+    <img src="https://images.igdb.com/igdb/image/upload/t_cover_big/co21c0.jpg" alt="" loading="lazy" />
+    <span class="score">5</span>
+    <span class="tape">played on x360 maybe</span>
+    <figcaption>Wolfenstein: The New Order</figcaption>
+    
+  </figure><figure class="cv" title="Remnant II">
+    <img src="https://images.igdb.com/igdb/image/upload/t_cover_big/co6lnp.jpg" alt="" loading="lazy" />
+    <span class="score">4</span>
+    <span class="tape">looked cool but didnt enjoy with friend</span>
+    <figcaption>Remnant II</figcaption>
+    
+  </figure><figure class="cv" title="Watch Dogs: Legion">
+    <img src="https://images.igdb.com/igdb/image/upload/t_cover_big/co2oyq.jpg" alt="" loading="lazy" />
+    <span class="score">3</span>
+    <span class="tape">fucking trash, massacred my boy, so clunky</span>
+    <figcaption>Watch Dogs: Legion</figcaption>
+    
+  </figure><figure class="cv" title="Unravel Two">
+    <img src="https://images.igdb.com/igdb/image/upload/t_cover_big/co95jr.jpg" alt="" loading="lazy" />
+    <span class="score">–</span>
+    <span class="tape">played a bit with gf, didnt finish</span>
+    <figcaption>Unravel Two</figcaption>
+    
+  </figure></div>
+    </section>
+    <div class="rest">
+      <section class="lane"><h4>Dropped <span>9</span></h4><div class="minis"><img src="https://images.igdb.com/igdb/image/upload/t_cover_big/co1xis.jpg" title="Assassin's Creed Syndicate" alt=""><img src="https://images.igdb.com/igdb/image/upload/t_cover_big/co1sfj.jpg" title="Disco Elysium" alt=""><img src="https://images.igdb.com/igdb/image/upload/t_cover_big/co2dwe.jpg" title="Marvel's Spider-Man: Miles Morales" alt=""><img src="https://images.igdb.com/igdb/image/upload/t_cover_big/co5pcj.jpg" title="NieR: Automata" alt=""><img src="https://images.igdb.com/igdb/image/upload/t_cover_big/co2ewb.jpg" title="Control: Ultimate Edition" alt=""><img src="https://images.igdb.com/igdb/image/upload/t_cover_big/co1x78.jpg" title="Dark Souls" alt=""><img src="https://images.igdb.com/igdb/image/upload/t_cover_big/co1tmu.jpg" title="God of War" alt=""><img src="https://images.igdb.com/igdb/image/upload/t_cover_big/co1r77.jpg" title="Marvel's Spider-Man" alt=""><img src="https://images.igdb.com/igdb/image/upload/t_cover_big/co9aoh.jpg" title="Prey" alt=""></div></section>
+      <section class="lane"><h4>Never for me <span>72 · never recommended again</span></h4><div class="minis"><img src="https://images.igdb.com/igdb/image/upload/t_cover_big/co1lat.jpg" title="A Plague Tale: Innocence" alt=""><img src="https://images.igdb.com/igdb/image/upload/t_cover_big/co5pwb.jpg" title="A Plague Tale: Requiem" alt=""><img src="https://images.igdb.com/igdb/image/upload/t_cover_big/co4qfn.jpg" title="Assassin's Creed IV Black Flag" alt=""><img src="https://images.igdb.com/igdb/image/upload/t_cover_big/co1nmd.jpg" title="Batman: Arkham Origins" alt=""><img src="https://images.igdb.com/igdb/image/upload/t_cover_big/co20n4.jpg" title="Black Mesa" alt=""><img src="https://images.igdb.com/igdb/image/upload/t_cover_big/co1rba.jpg" title="Bloodborne" alt=""><img src="https://images.igdb.com/igdb/image/upload/t_cover_big/co28p7.jpg" title="Burnout Paradise" alt=""><img src="https://images.igdb.com/igdb/image/upload/t_cover_big/co1v62.jpg" title="Crash Bandicoot N. Sane Trilogy" alt=""><img src="https://images.igdb.com/igdb/image/upload/t_cover_big/co62ao.jpg" title="Cuphead" alt=""><img src="https://images.igdb.com/igdb/image/upload/t_cover_big/co2eoo.jpg" title="Dark Souls II" alt=""><img src="https://images.igdb.com/igdb/image/upload/t_cover_big/coaxqn.jpg" title="Dark Souls III" alt=""><img src="https://images.igdb.com/igdb/image/upload/t_cover_big/co94bn.jpg" title="Days Gone" alt=""><img src="https://images.igdb.com/igdb/image/upload/t_cover_big/co5vq8.jpg" title="Death Stranding" alt=""><img src="https://images.igdb.com/igdb/image/upload/t_cover_big/co67ze.jpg" title="Deltarune: Chapter 2" alt=""><img src="https://images.igdb.com/igdb/image/upload/t_cover_big/co1rb4.jpg" title="Devil May Cry 5" alt=""><img src="https://images.igdb.com/igdb/image/upload/t_cover_big/co1u77.jpg" title="DmC: Devil May Cry" alt=""><img src="https://images.igdb.com/igdb/image/upload/t_cover_big/co1nc7.jpg" title="Doom" alt=""><img src="https://images.igdb.com/igdb/image/upload/t_cover_big/co3p5n.jpg" title="Doom Eternal" alt=""><img src="https://images.igdb.com/igdb/image/upload/t_cover_big/co4jni.jpg" title="Elden Ring" alt=""><img src="https://images.igdb.com/igdb/image/upload/t_cover_big/co1tfy.jpg" title="Factorio" alt=""><img src="https://images.igdb.com/igdb/image/upload/t_cover_big/co1ycw.jpg" title="Fallout 3" alt=""><img src="https://images.igdb.com/igdb/image/upload/t_cover_big/co5s5v.jpg" title="God of War Ragnarök" alt=""><img src="https://images.igdb.com/igdb/image/upload/t_cover_big/co3s9z.jpg" title="Gotham Knights" alt=""><img src="https://images.igdb.com/igdb/image/upload/t_cover_big/coag8n.jpg" title="Half-Life" alt=""><img src="https://images.igdb.com/igdb/image/upload/t_cover_big/co93cr.jpg" title="Hollow Knight" alt=""><img src="https://images.igdb.com/igdb/image/upload/t_cover_big/co2una.jpg" title="Horizon Zero Dawn" alt=""><img src="https://images.igdb.com/igdb/image/upload/t_cover_big/co7nbc.jpg" title="Indiana Jones and the Great Circle" alt=""><img src="https://images.igdb.com/igdb/image/upload/t_cover_big/co401c.jpg" title="Inscryption" alt=""><img src="https://images.igdb.com/igdb/image/upload/t_cover_big/co1qri.jpg" title="Just Cause 2" alt=""><img src="https://images.igdb.com/igdb/image/upload/t_cover_big/co9hwy.jpg" title="Kena: Bridge of Spirits" alt=""><img src="https://images.igdb.com/igdb/image/upload/t_cover_big/co5ive.jpg" title="Lethal Company" alt=""><img src="https://images.igdb.com/igdb/image/upload/t_cover_big/co6lxr.jpg" title="Lies of P" alt=""><img src="https://images.igdb.com/igdb/image/upload/t_cover_big/co1r7p.jpg" title="Life is Strange 2" alt=""><img src="https://images.igdb.com/igdb/image/upload/t_cover_big/co1twj.jpg" title="Life is Strange: Before the Storm" alt=""><img src="https://images.igdb.com/igdb/image/upload/t_cover_big/co1rdi.jpg" title="Little Nightmares" alt=""><img src="https://images.igdb.com/igdb/image/upload/t_cover_big/co79vq.jpg" title="Marvel's Spider-Man 2" alt=""><img src="https://images.igdb.com/igdb/image/upload/t_cover_big/co20ac.jpg" title="Mass Effect 2" alt=""><img src="https://images.igdb.com/igdb/image/upload/t_cover_big/co5fsv.jpg" title="Need for Speed: Unbound" alt=""><img src="https://images.igdb.com/igdb/image/upload/t_cover_big/co2s0m.jpg" title="Ori and the Blind Forest: Definitive Edition" alt=""><img src="https://images.igdb.com/igdb/image/upload/t_cover_big/co2e1l.jpg" title="Ori and the Will of the Wisps" alt=""><img src="https://images.igdb.com/igdb/image/upload/t_cover_big/co1r76.jpg" title="Persona 5" alt=""><img src="https://images.igdb.com/igdb/image/upload/t_cover_big/co38t0.jpg" title="Psychonauts" alt=""><img src="https://images.igdb.com/igdb/image/upload/t_cover_big/co1sod.jpg" title="Psychonauts 2" alt=""><img src="https://images.igdb.com/igdb/image/upload/t_cover_big/co1xdc.jpg" title="Raft" alt=""><img src="https://images.igdb.com/igdb/image/upload/t_cover_big/co1rbm.jpg" title="Rage 2" alt=""><img src="https://images.igdb.com/igdb/image/upload/t_cover_big/co2str.jpg" title="Ratchet &amp; Clank: Rift Apart" alt=""><img src="https://images.igdb.com/igdb/image/upload/t_cover_big/co2dqn.jpg" title="ReCore" alt=""><img src="https://images.igdb.com/igdb/image/upload/t_cover_big/co1m4w.jpg" title="Remnant: From the Ashes" alt=""><img src="https://images.igdb.com/igdb/image/upload/t_cover_big/co8tfy.jpg" title="Satisfactory" alt=""><img src="https://images.igdb.com/igdb/image/upload/t_cover_big/co2558.jpg" title="Sea of Thieves" alt=""><img src="https://images.igdb.com/igdb/image/upload/t_cover_big/co2a23.jpg" title="Sekiro: Shadows Die Twice" alt=""><img src="https://images.igdb.com/igdb/image/upload/t_cover_big/co4h5s.jpg" title="Sifu" alt=""><img src="https://images.igdb.com/igdb/image/upload/t_cover_big/co2a20.jpg" title="Soma" alt=""><img src="https://images.igdb.com/igdb/image/upload/t_cover_big/co67g5.jpg" title="Sons of the Forest" alt=""><img src="https://images.igdb.com/igdb/image/upload/t_cover_big/co2acb.jpg" title="Spec Ops: The Line" alt=""><img src="https://images.igdb.com/igdb/image/upload/t_cover_big/co2fe7.jpg" title="Spiritfarer" alt=""><img src="https://images.igdb.com/igdb/image/upload/t_cover_big/co1tjo.jpg" title="Spyro Reignited Trilogy" alt=""><img src="https://images.igdb.com/igdb/image/upload/t_cover_big/coa938.jpg" title="Subnautica" alt=""><img src="https://images.igdb.com/igdb/image/upload/t_cover_big/co7kus.jpg" title="Tetris Effect: Connected" alt=""><img src="https://images.igdb.com/igdb/image/upload/t_cover_big/coaare.jpg" title="The Binding of Isaac: Rebirth" alt=""><img src="https://images.igdb.com/igdb/image/upload/t_cover_big/co1rb5.jpg" title="The Talos Principle" alt=""><img src="https://images.igdb.com/igdb/image/upload/t_cover_big/co1wy4.jpg" title="The Witcher 2: Assassins of Kings" alt=""><img src="https://images.igdb.com/igdb/image/upload/t_cover_big/co1rbu.jpg" title="Tomb Raider" alt=""><img src="https://images.igdb.com/igdb/image/upload/t_cover_big/td1t8kb33gyo8mvhl2pc.jpg" title="Tunic" alt=""><img src="https://images.igdb.com/igdb/image/upload/t_cover_big/co1tp8.jpg" title="Uncharted 3: Drake's Deception" alt=""><img src="https://images.igdb.com/igdb/image/upload/t_cover_big/co1tp7.jpg" title="Uncharted: Drake's Fortune" alt=""><img src="https://images.igdb.com/igdb/image/upload/t_cover_big/co2855.jpg" title="Undertale" alt=""><img src="https://images.igdb.com/igdb/image/upload/t_cover_big/co95jp.jpg" title="Unravel" alt=""><img src="https://images.igdb.com/igdb/image/upload/t_cover_big/coajiq.jpg" title="Valheim" alt=""><img src="https://images.igdb.com/igdb/image/upload/t_cover_big/co1rbj.jpg" title="What Remains of Edith Finch" alt=""><img src="https://images.igdb.com/igdb/image/upload/t_cover_big/co21c5.jpg" title="Wolfenstein II: The New Colossus" alt=""><img src="https://images.igdb.com/igdb/image/upload/t_cover_big/co252x.jpg" title="Yakuza 0" alt=""></div></section>
+    </div>
+  </main>
+</div>
+<div class="note">Slice: static, your real library. Deathloop shows the rate popover you'd get on click. Up-next reasons are hand-written here, the app would generate them.</div>
+</body></html>
