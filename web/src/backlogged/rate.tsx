@@ -5,6 +5,7 @@ import { statuses, statusLabel, type Entry, type Game, type LibraryFields } from
 export interface RateTarget {
   game: Game;
   anchor?: HTMLElement;
+  forcedStatus?: 'played';
 }
 
 interface RateProps {
@@ -72,7 +73,8 @@ export function RateDialog({ target, entry, pending, notice, forcedStatus, onClo
   }, [target]);
 
   function saveRating(userRating: number | null) {
-    void onSave({ userRating, status: forcedStatus ?? entry?.status ?? 'played' });
+    const status = forcedStatus ?? (entry ? undefined : 'played');
+    void onSave({ userRating, ...(status !== undefined && status !== entry?.status && { status }) });
   }
 
   return (
@@ -108,7 +110,10 @@ export function RateDialog({ target, entry, pending, notice, forcedStatus, onClo
         </fieldset>}
         {!forcedStatus && <form className="rate-details" onSubmit={event => {
           event.preventDefault();
-          void onSave({ notes: notes.trim() || null, hoursPlayed: hours === '' ? null : Number(hours) });
+          void onSave({
+            ...(notes !== (entry?.notes ?? '') && { notes: notes.trim() || null }),
+            ...(hours !== (entry?.hoursPlayed?.toString() ?? '') && { hoursPlayed: hours === '' ? null : Number(hours) }),
+          });
         }}>
           <label>Notes<textarea value={notes} onChange={event => setNotes(event.target.value)} rows={2} maxLength={20000} /></label>
           <label>Hours played<input value={hours} onChange={event => setHours(event.target.value)} type="number" min="0" step="any" /></label>

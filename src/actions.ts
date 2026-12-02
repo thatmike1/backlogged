@@ -8,12 +8,27 @@ import { emptyMetadata, gameStatus, recommendationResponse, type GameData } from
 const igdbId = z.number().int().positive().describe("IGDB game ID");
 const idInput = z.strictObject({ igdbId });
 const rating = z.number().min(1).max(10);
-const libraryInput = idInput.extend({
-  status: gameStatus.optional(),
-  userRating: rating.nullable().optional(),
-  notes: z.string().max(20_000).nullable().optional(),
-  hoursPlayed: z.number().nonnegative().nullable().optional(),
+const libraryFields = z.strictObject({
+  status: gameStatus,
+  userRating: rating.nullable(),
+  notes: z.string().max(20_000).nullable(),
+  hoursPlayed: z.number().nonnegative().nullable(),
 });
+const libraryInput = idInput.extend(libraryFields.partial().shape);
+const librarySnapshot = libraryFields.extend({
+  id: z.number().int().positive(),
+  startedAt: z.string().nullable(),
+  completedAt: z.string().nullable(),
+  createdAt: z.string().nullable(),
+  updatedAt: z.string().nullable(),
+});
+const expected = librarySnapshot.partial().optional();
+const libraryChanged = () => new ActionError(409, "library_changed", "This game changed in another client. Refresh the shelf before editing it again.");
+
+function checkExpected(entry: db.LibraryRowSnapshot | null, expectedEntry: z.infer<typeof expected>) {
+  if (expectedEntry && (!entry || Object.entries(expectedEntry).some(([key, value]) =>
+    entry[key as keyof db.LibraryRowSnapshot] !== value))) throw libraryChanged();
+}
 const query = z.string().trim().min(1).max(160);
 const pageSize = z.number().int().positive().max(100).optional();
 
@@ -26,13 +41,14 @@ function forClient({ metadata, ...game }: GameData) {
 
 export function createBackloggedRegistry(
   store: DatabaseSync,
-  { extend, source = igdb }: {
+  { extend, source = igdb, cachedGame }: {
+    cachedGame?: (id: number) => GameData | undefined;
     extend?: (store: DatabaseSync) => readonly BackloggedAction[];
     source?: MetadataSource;
   } = {},
 ) {
   async function findGame(id: number) {
-    const cached = db.getGameByIgdbId(store, id);
+    const cached = db.getGameByIgdbId(store, id) ?? cachedGame?.(id);
     if (cached) return cached;
     const remote = await source.getGameById(id);
     if (!remote) throw new ActionError(404, "game_not_found", "IGDB game not found.");
@@ -67,11 +83,12 @@ export function createBackloggedRegistry(
       area: "library",
       summary: "Add an IGDB game to the library. Existing entries are returned as-is. Use library_update to edit one.",
       mutates: true,
-      input: libraryInput,
-      run: async ({ igdbId: gameId, status = "backlog", ...fields }) => {
+      input: libraryInput.extend({ ifAbsent: z.boolean().optional() }),
+      run: async ({ igdbId: gameId, status = "backlog", ifAbsent, ...fields }) => {
         const game = await findGame(gameId);
         return db.transaction(store, () => {
           const id = "id" in game ? game.id : db.upsertGame(store, game);
+          if (ifAbsent && db.getLibraryEntry(store, id)) throw libraryChanged();
           db.addToLibrary(store, id, status, fields);
           return libraryEntry(id);
         });
@@ -82,10 +99,11 @@ export function createBackloggedRegistry(
       area: "library",
       summary: "Edit a library entry. Omit fields to keep them. Null clears the user rating, notes or hours.",
       mutates: true,
-      input: libraryInput,
-      run: ({ igdbId: gameId, ...updates }) => db.transaction(store, () => {
+      input: libraryInput.extend({ expected }),
+      run: ({ igdbId: gameId, expected: expectedEntry, ...updates }) => db.transaction(store, () => {
         const id = db.getGameByIgdbId(store, gameId)?.id;
         if (id === undefined) throw new ActionError(404, "not_in_library", "Game is not in the library.");
+        checkExpected(db.getLibraryEntry(store, id), expectedEntry);
         db.updateLibraryEntry(store, id, updates);
         return libraryEntry(id);
       }),
@@ -95,11 +113,28 @@ export function createBackloggedRegistry(
       area: "library",
       summary: "Remove an IGDB game from the library. Keeps cached metadata and recommendation history.",
       mutates: true,
-      input: idInput,
-      run: ({ igdbId: gameId }) => {
+      input: idInput.extend({ expected, returnSnapshot: z.boolean().optional() }),
+      run: ({ igdbId: gameId, expected: expectedEntry, returnSnapshot }) => db.transaction(store, () => {
         const game = db.getGameByIgdbId(store, gameId);
-        return { removed: game ? db.removeFromLibrary(store, game.id) : false };
-      },
+        const entry = game ? db.getLibraryEntry(store, game.id) : null;
+        checkExpected(entry, expectedEntry);
+        if (!entry || !game) return { removed: false };
+        db.removeFromLibrary(store, game.id);
+        const { gameId: _gameId, ...snapshot } = entry;
+        return returnSnapshot ? { removed: true, snapshot } : { removed: true };
+      }),
+    }),
+    defineAction({
+      name: "library.restore",
+      area: "library",
+      summary: "Undo a library removal using the snapshot returned by library_remove. Refuses to replace an existing entry.",
+      mutates: true,
+      input: idInput.extend({ snapshot: librarySnapshot }),
+      run: ({ igdbId: gameId, snapshot }) => db.transaction(store, () => {
+        const game = db.getGameByIgdbId(store, gameId);
+        if (!game || !db.restoreLibraryEntry(store, game.id, snapshot)) throw libraryChanged();
+        return libraryEntry(game.id);
+      }),
     }),
     defineAction({
       name: "library.stats",

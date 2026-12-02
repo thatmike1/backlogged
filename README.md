@@ -1,6 +1,6 @@
 # Backlogged
 
-A local React app for tracking games, browsing IGDB, and keeping a history of recommendations and their outcomes.
+A local game library that learns from your ratings, skips, drops and wants. Discover suggests games with reasons from your shelf, and Recall deals short batches to rate.
 
 ## Run locally
 
@@ -12,11 +12,11 @@ npm run build
 npm start
 ```
 
-Open [Backlogged](http://127.0.0.1:1370/). The server binds to `127.0.0.1`. For Vite hot reload, use `npm run dev` and open Vite's printed address. The default development proxy targets the API on port 1370.
+Open [Backlogged](http://127.0.0.1:1370/). The server binds to `127.0.0.1`. For Vite hot reload, use `npm run dev` and open Vite's printed address. The Vite proxy and API both honor `BACKLOGGED_PORT`. Set `BACKLOGGED_DB` and `BACKLOGGED_PORT` together when running a disposable development setup.
 
 The first run copies `backlogged.db` to the ignored `data/backlogged.db` if needed. The server opens an existing runtime copy in place and creates a sibling `*.pre-metadata-*.db` SQLite snapshot before adding the metadata table. Set `BACKLOGGED_DB` and `BACKLOGGED_PORT` when running against a separate database copy. Keep all working copies and backups out of Git.
 
-Reading and editing cached games works offline. For IGDB search, new games and metadata backfills, add `TWITCH_CLIENT_ID` and `TWITCH_CLIENT_SECRET` to the ignored `.env`. [Twitch setup](docs/api-setup.md#step-1-create-a-twitch-developer-account) covers registering an app and getting credentials. Backlogged keeps OAuth tokens in memory and refreshes them as needed.
+Reading and editing saved games works offline. A discovery pick still in the running server’s cache can also be saved without IGDB. For IGDB search, new games and metadata backfills, add `TWITCH_CLIENT_ID` and `TWITCH_CLIENT_SECRET` to the ignored `.env`. [Twitch setup](docs/api-setup.md#step-1-create-a-twitch-developer-account) covers registering an app and getting credentials. Backlogged keeps OAuth tokens in memory and refreshes them as needed.
 
 ## CLI, HTTP and MCP
 
@@ -28,6 +28,7 @@ curl -fsS http://127.0.0.1:1370/cli/backlogged.mjs -o ~/.local/bin/backlogged.mj
 node ~/.local/bin/backlogged.mjs actions
 node ~/.local/bin/backlogged.mjs library.list --status played --min-rating 8
 node ~/.local/bin/backlogged.mjs game.search --query Celeste
+node ~/.local/bin/backlogged.mjs discovery.get --limit 6
 node ~/.local/bin/backlogged.mjs game.backfill
 ```
 
@@ -41,4 +42,14 @@ claude mcp add --transport http backlogged http://127.0.0.1:1370/mcp
 
 See the [HTTP contract](server/CONTRACT.md) for action names and inputs. The server publishes the complete catalog at [`/api/actions`](http://127.0.0.1:1370/api/actions) and the OpenAPI document at [`/api/openapi.json`](http://127.0.0.1:1370/api/openapi.json).
 
-Run `npm test` for the action and migration checks. Run `npm run typecheck` for the TypeScript backend and `npm run build` for the backend check plus the React build.
+## Verification
+
+```sh
+npm run build
+npm test
+npm run eval:taste
+npx playwright install chromium
+npm run test:e2e
+```
+
+The browser suite uses a separate build, an in-memory library, synthetic IGDB responses and a fresh loopback port per test. With an installed Chromium binary, set `PLAYWRIGHT_CHROMIUM_EXECUTABLE` to its path. To capture the live app at the three design widths, run `npm run shots` with the app serving the published seed labels. Capture refuses a shelf with newer personal data. See the [taste evaluation](docs/run/taste-eval.md) for scores and limits. With a backfilled working database, `npm run eval:taste:robust` also checks held-out franchises.

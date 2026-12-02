@@ -19,7 +19,10 @@
   },
   "include": [
     "src/**/*",
-    "server/**/*.ts"
+    "server/**/*.ts",
+    "discovery/**/*.ts",
+    "tests/**/*.ts",
+    "playwright.config.ts"
   ],
   "exclude": [
     "node_modules",

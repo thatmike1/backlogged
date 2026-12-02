@@ -29,7 +29,15 @@ export interface LibraryFields {
   hoursPlayed: number | null;
 }
 
-export interface Entry extends LibraryFields {
+export interface LibrarySnapshot extends LibraryFields {
+  id: number;
+  startedAt: string | null;
+  completedAt: string | null;
+  createdAt: string | null;
+  updatedAt: string | null;
+}
+
+export interface Entry extends LibrarySnapshot {
   game: Game;
 }
 

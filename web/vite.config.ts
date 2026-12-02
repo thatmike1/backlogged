@@ -1,20 +1,21 @@
-import { defineConfig } from "vite";
-import react from "@vitejs/plugin-react";
-import path from "path";
+import { defineConfig, loadEnv } from 'vite';
+import react from '@vitejs/plugin-react';
+import { fileURLToPath } from 'node:url';
 
-export default defineConfig({
-  plugins: [react()],
-  resolve: {
-    alias: {
-      "@": path.resolve(__dirname, "./src"),
-    },
-  },
-  server: {
-    proxy: {
-      "/api": {
-        target: "http://127.0.0.1:1370",
-        changeOrigin: true,
+const project = fileURLToPath(new URL('../', import.meta.url));
+
+export default defineConfig(({ mode }) => {
+  const env = loadEnv(mode, project, 'BACKLOGGED_');
+  const apiPort = Number(env.BACKLOGGED_PORT ?? 1370);
+  if (!Number.isInteger(apiPort) || apiPort < 1 || apiPort > 65535) throw new RangeError('Set a valid BACKLOGGED_PORT.');
+
+  return {
+    plugins: [react()],
+    server: {
+      strictPort: true,
+      proxy: {
+        '/api': { target: `http://127.0.0.1:${apiPort}`, changeOrigin: true },
       },
     },
-  },
+  };
 });

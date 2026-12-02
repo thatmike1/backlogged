@@ -1,12 +1,14 @@
 # Backlogged
 
-For library requests, use the actions on the local server. [README.md](README.md) has the startup and MCP setup commands. [server/CONTRACT.md](server/CONTRACT.md) has action names, inputs and results.
+## Library mode
 
-- Read the library before suggesting games. Check recommendation history for earlier suggestions and outcomes. Treat skipped entries as games to exclude.
-- Identify games by IGDB ID from search or library results. Confirm the match with Mike if duplicates, remasters or editions make it ambiguous.
-- When Mike says he played a game, use `played` unless he supplies a different status. Preserve omitted ratings, notes and hours. Only log recommendations you actually made and outcomes Mike gave.
-- For development, add shared actions in `src/actions.ts`. Register taste actions through `createBackloggedRegistry(store, { extend })`. The built React app and oneset routes share the loopback server in `server/index.ts`.
-- Treat `backlogged.db` at the root as a seed. Use `data/backlogged.db` for normal runs and a disposable copy for write verification. Keep credentials, backups and runtime data local.
+Use the local oneset actions for Mike's game library. Open [README.md](README.md) if the server is down or MCP needs configuring. [The HTTP contract](server/CONTRACT.md) has the action inputs. The CLI accepts dotted names and MCP uses underscores.
+
+1. Identify the game with `library_list` or `game_search`. Use the IGDB ID from the matching title. If two editions are plausible, confirm which one Mike meant.
+2. Add with `library_add`, or edit a saved game with `library_update`. When Mike says he played it, use `played` and save the score, note, or hours he gave. Keep his note wording and omit fields he left alone. Check the returned entry.
+3. Get new picks with `discovery_get`. Use its reason and source rating when explaining a pick. `taste_profile` summarizes the library signals and `recall_batch` deals unlisted games by favorites, year, or genre. Check `recommendation_history` before making a suggestion in chat, then use `recommendation_log` and `recommendation_respond` for picks you actually gave and outcomes Mike reported.
+
+Normal use goes through the actions. Development uses an ignored working database under `data/` and an isolated copy for write checks. The root `backlogged.db` is the published seed. Keep new ratings, notes, backups, and credentials local.
 
 ## Issue Tracking with Beads (bd)
 

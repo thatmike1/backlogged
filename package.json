@@ -17,7 +17,11 @@
     "db:init": "tsx src/db/init.ts",
     "typecheck": "tsc --noEmit",
     "start": "tsx server/index.ts",
-    "test": "tsx --test src/actions.test.ts"
+    "test": "tsx --test src/actions.test.ts discovery/actions.test.ts taste/taste.test.mjs taste/robustness.test.mjs",
+    "eval:taste": "node taste/eval.mjs",
+    "test:e2e": "playwright test",
+    "shots": "node docs/run/shoot.mjs",
+    "eval:taste:robust": "node taste/robustness.mjs"
   },
   "dependencies": {
     "dotenv": "^16.4.5",
@@ -25,6 +29,7 @@
     "zod": "^4.0.0"
   },
   "devDependencies": {
+    "@playwright/test": "1.65.2",
     "@types/node": "^22.10.2",
     "concurrently": "^9.1.0",
     "tsx": "^4.19.2",

@@ -47,6 +47,7 @@ export interface TastePick<Game extends TasteGame> {
   confidence: 'low' | 'moderate';
   evidence: { matchingGames: number; support: number; agreement: number };
   reasons: TasteReason[];
+  cautions?: TasteReason[];
 }
 
 declare const fitted: unique symbol;
@@ -59,5 +60,5 @@ export function qualityPrior(game: TasteGame): number;
 export function rankGames<Game extends TasteGame>(
   model: TasteModel,
   candidates: readonly Game[],
-  options?: { limit?: number; excludeIds?: Iterable<number> },
+  options?: { limit?: number; excludeIds?: Iterable<number>; maxPerFranchise?: number; includeCautions?: boolean },
 ): { ranked: TastePick<Game>[]; wildcard: TastePick<Game> | null };

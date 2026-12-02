@@ -4,13 +4,14 @@ import { action, errorMessage, releaseYear, statusLabel, type Entry, type Game }
 import { CoverArt } from './cover';
 
 interface SearchProps {
+  ready: boolean;
   entries: Entry[];
   pending: ReadonlySet<number>;
   add: (game: Game) => void;
   onRate: (game: Game, anchor: HTMLElement) => void;
 }
 
-export function GameSearch({ entries, pending, add, onRate }: SearchProps) {
+export function GameSearch({ ready, entries, pending, add, onRate }: SearchProps) {
   const wrapper = useRef<HTMLDivElement>(null);
   const input = useRef<HTMLInputElement>(null);
   const [value, setValue] = useState('');
@@ -81,7 +82,7 @@ export function GameSearch({ entries, pending, add, onRate }: SearchProps) {
               return <li key={game.igdbId}>
                 <CoverArt game={game} />
                 <span><strong>{game.name}</strong><small>{[releaseYear(game.releaseDate), status && statusLabel[status]].filter(Boolean).join(' · ')}</small></span>
-                {status ? <button className="press-button" onClick={event => onRate(game, event.currentTarget)} type="button">Rate</button> : <button className="press-button" aria-label={`Add ${game.name}`} disabled={pending.has(game.igdbId)} onClick={() => add(game)} type="button">Add</button>}
+                {status ? <button className="press-button" onClick={event => onRate(game, event.currentTarget)} type="button">Rate</button> : <button className="press-button" aria-label={`Add ${game.name}`} disabled={!ready || pending.has(game.igdbId)} onClick={() => add(game)} type="button">Add</button>}
               </li>;
             })}
           </ul>

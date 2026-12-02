@@ -44,15 +44,17 @@ test('reasons cite only real named overlaps and source ratings', () => {
     keywords: ['Orbital gardening', 'orbital gardening'],
     genres: ['Simulation'],
   });
-  const library = [row(favorite, 'played', 9.5), row(wanted, 'backlog'), row(dropped, 'dropped', 9)];
+  const otherFavorite = game(5, 'Wind Orchard', { genres: ['Simulation'] });
+  const library = [row(favorite, 'played', 9.5), row(wanted, 'backlog'), row(dropped, 'dropped', 9), row(otherFavorite, 'played', 8)];
   const { ranked } = rankGames(fitTaste(library), [candidate]);
   const reasons = ranked[0].reasons;
   assert.equal(reasons.length, 2);
-  assert.deepEqual(new Set(reasons.map(reason => reason.feature.toLowerCase())), new Set(['north studio', 'orbital gardening']));
-  for (const reason of reasons) {
-    assert.deepEqual(reason.source, { id: 1, name: 'Tin Lighthouse', rating: 9.5 });
-    assert.match(reason.text, /Tin Lighthouse.*9\.5\/10/);
-  }
+  assert.deepEqual(reasons.map(reason => reason.source), [
+    { id: 1, name: 'Tin Lighthouse', rating: 9.5 },
+    { id: 5, name: 'Wind Orchard', rating: 8 },
+  ]);
+  assert.match(reasons[0].text, /Tin Lighthouse.*9\.5\/10/);
+  assert.match(reasons[1].text, /Wind Orchard.*8\/10/);
   assert.equal(ranked[0].confidence, 'low');
 });
 
@@ -146,4 +148,28 @@ test('conflicting neighbors lower confidence even when metadata overlap is stron
   assert.equal(split.confidence, 'low');
   assert.equal(split.evidence.matchingGames, positive.evidence.matchingGames);
   assert.ok(split.evidence.agreement < Number.EPSILON);
+});
+
+
+test('Discover caps repeated franchises and looks outside them for a wildcard', () => {
+  const model = fitTaste([]);
+  const candidates = [
+    ...[1, 2, 3].map(id => game(id, `Blue Orchard ${id}`, { franchises: ['Blue Orchard'], rating: 90, ratingCount: 100 })),
+    game(4, 'Copper', { franchises: ['Copper'], rating: 72, ratingCount: 100 }),
+  ];
+  const { ranked, wildcard } = rankGames(model, candidates, { limit: 2, maxPerFranchise: 2 });
+  assert.deepEqual(ranked.map(pick => pick.id), [1, 2]);
+  assert.equal(wildcard.id, 4);
+  assert.deepEqual(rankGames(model, candidates, { limit: 3, maxPerFranchise: 2 }).ranked.map(pick => pick.id), [1, 2, 4]);
+});
+
+
+test('fit cautions name an actual low-rated match when signed evidence is negative', () => {
+  const disliked = game(1, 'Old Bastion', { genres: ['Strategy'], themes: ['Medieval'] });
+  const similar = game(2, 'Border Fort', { genres: ['Strategy'], themes: ['Medieval'] });
+  const model = fitTaste([row(disliked, 'played', 4)]);
+  const fit = rankGames(model, [similar], { includeCautions: true }).ranked[0];
+  assert.ok(fit.tasteScore < 0);
+  assert.deepEqual(fit.reasons, []);
+  assert.deepEqual(fit.cautions[0].source, { id: 1, name: 'Old Bastion', rating: 4 });
 });

@@ -68,6 +68,39 @@ test("library actions validate edits, preserve omitted fields, and allow explici
   assert.partialDeepStrictEqual(await action("game.detail", id), { library: null, game: { igdbId: game.igdbId } });
 });
 
+test("undoing one edit preserves later edits to other fields and rejects a conflicting undo", async (t) => {
+  const { store, action } = fixture();
+  t.after(() => store.close());
+  const id = { igdbId: game.igdbId };
+  const added = z.object({ id: z.number() }).parse(await action("library.add", { ...id, userRating: 7 }));
+  await action("library.update", { ...id, userRating: 8, expected: { id: added.id, userRating: 7 } });
+  await action("library.update", { ...id, notes: "from another client" });
+  const undone = await action("library.update", { ...id, userRating: 7, expected: { id: added.id, userRating: 8 } });
+  assert.partialDeepStrictEqual(undone, { userRating: 7, notes: "from another client" });
+  await assert.rejects(action("library.update", { ...id, userRating: 6, expected: { id: added.id, userRating: 8 } }), hasError("library_changed"));
+  await assert.rejects(action("library.remove", { ...id, expected: { id: added.id, notes: null } }), hasError("library_changed"));
+  await assert.rejects(action("library.add", { ...id, ifAbsent: true }), hasError("library_changed"));
+});
+
+test("undoing removal restores the exact entry including dates and refuses to replace a newer entry", async (t) => {
+  const { store, action } = fixture();
+  t.after(() => store.close());
+  const id = { igdbId: game.igdbId };
+  await action("library.add", { ...id, status: "played", userRating: 9.5, notes: "preserve me" });
+  store.prepare("UPDATE library SET started_at = ?, completed_at = ?, created_at = ?, updated_at = ?")
+    .run("2002-03-04", "2002-03-05", "2002-01-02", "2002-03-06");
+  const before = await action("library.list");
+  const { snapshot } = z.object({ snapshot: z.looseObject({ id: z.number() }) }).parse(
+    await action("library.remove", { ...id, returnSnapshot: true }),
+  );
+  assert.deepEqual(await action("library.list"), []);
+  await action("library.restore", { ...id, snapshot });
+  assert.deepEqual(await action("library.list"), before);
+  await action("library.remove", id);
+  await action("library.add", { ...id, notes: "new entry" });
+  await assert.rejects(action("library.restore", { ...id, snapshot }), hasError("library_changed"));
+});
+
 test("backfill enriches cached games and leaves personal library fields intact", async (t) => {
   const { store, action } = fixture();
   t.after(() => store.close());

@@ -310,6 +310,21 @@ export function removeFromLibrary(db: DatabaseSync, gameId: number): boolean {
   return Number(stmt.run(gameId).changes) > 0;
 }
 
+export type LibraryRowSnapshot = Omit<LibraryEntry, "gameId" | "createdAt" | "updatedAt"> & {
+  createdAt: string | null;
+  updatedAt: string | null;
+};
+
+export function restoreLibraryEntry(db: DatabaseSync, gameId: number, entry: LibraryRowSnapshot): boolean {
+  const restored = db.prepare(`
+    INSERT INTO library (id, game_id, status, user_rating, notes, hours_played, started_at, completed_at, created_at, updated_at)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    ON CONFLICT DO NOTHING
+  `).run(entry.id, gameId, entry.status, entry.userRating, entry.notes, entry.hoursPlayed,
+    entry.startedAt, entry.completedAt, entry.createdAt, entry.updatedAt);
+  return Number(restored.changes) > 0;
+}
+
 /**
  * get library entry for a game
  */

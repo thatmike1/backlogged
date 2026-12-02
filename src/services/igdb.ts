@@ -30,6 +30,8 @@ const gamesSchema = z.array(z.object({
   keywords: nameList,
   player_perspectives: nameList,
   game_type: z.object({ type: z.string() }).optional(),
+  parent_game: z.number().int().positive().optional(),
+  version_parent: z.number().int().positive().optional(),
   involved_companies: z.array(z.object({
     developer: z.boolean().optional(),
     company: z.object({ name: z.string() }).optional(),
@@ -40,7 +42,7 @@ const gamesSchema = z.array(z.object({
 const fields = `fields name, slug, summary, storyline, cover.image_id, first_release_date,
   total_rating, total_rating_count, genres.name, themes.name, platforms.name, game_modes.name,
   similar_games, artworks.image_id, screenshots.image_id, keywords.name, player_perspectives.name,
-  game_type.type, involved_companies.developer, involved_companies.company.name, franchises.name,
+  game_type.type, parent_game, version_parent, involved_companies.developer, involved_companies.company.name, franchises.name,
   aggregated_rating, aggregated_rating_count, rating, rating_count;`;
 
 function gameFromIgdb(game: z.infer<typeof gamesSchema.element>): GameData {
@@ -67,6 +69,8 @@ function gameFromIgdb(game: z.infer<typeof gamesSchema.element>): GameData {
       keywords: names(game.keywords),
       playerPerspectives: names(game.player_perspectives),
       gameType: game.game_type?.type ?? null,
+      parentGameId: game.parent_game ?? null,
+      versionParentId: game.version_parent ?? null,
       franchises: names(game.franchises),
       criticRating: game.aggregated_rating ?? null,
       criticRatingCount: game.aggregated_rating_count ?? null,
@@ -124,31 +128,56 @@ async function accessToken(): Promise<string> {
   }
 }
 
-async function requestGames(query: string, retryAuth = true): Promise<GameData[]> {
-  const access = await accessToken();
-  const response = await request("https://api.igdb.com/v4/games", {
-    method: "POST",
-    headers: {
-      "Client-ID": process.env.TWITCH_CLIENT_ID ?? "",
-      Authorization: `Bearer ${access}`,
-      "Content-Type": "text/plain",
-      Accept: "application/json",
-    },
-    body: `${fields} ${query}`,
+let readyToStart = Promise.resolve();
+let nextStart = 0;
+const inFlight = new Set<Promise<void>>();
+
+// the shared app is limited to four starts per second and eight open IGDB requests.
+function scheduleIgdb<T>(run: () => Promise<T>, deadline: number): Promise<T> {
+  const scheduled = readyToStart.then(async () => {
+    if (inFlight.size >= 6) await Promise.race(inFlight);
+    const now = Date.now();
+    const start = Math.max(now, nextStart);
+    if (start >= deadline) throw new ActionError(503, "igdb_busy", "IGDB is busy. Try again in a moment.");
+    if (start > now) await new Promise<void>((resolve) => setTimeout(resolve, start - now));
+    if (Date.now() >= deadline) throw new ActionError(503, "igdb_busy", "IGDB is busy. Try again in a moment.");
+    nextStart = Date.now() + 270;
+    const result = run();
+    const finished = result.then(() => undefined, () => undefined).finally(() => { inFlight.delete(finished); });
+    inFlight.add(finished);
+    return { result };
   });
-  if (response.status === 401 && retryAuth) {
-    if (token?.value === access) token = undefined;
-    return requestGames(query, false);
-  }
-  if (!response.ok) {
-    throw new ActionError(502, "igdb_request_failed", `IGDB returned HTTP ${response.status}.`);
-  }
-  return (await decode(response, gamesSchema)).map(gameFromIgdb);
+  readyToStart = scheduled.then(() => undefined, () => undefined);
+  return scheduled.then(({ result }) => result);
 }
 
-// callers supply bounded, server-authored queries. Never pass a raw action input here.
-export function igdbGames(query: string): Promise<GameData[]> {
-  return requestGames(query);
+async function requestGames(query: string, deadline: number, retryAuth = true): Promise<GameData[]> {
+  const access = await accessToken();
+  const games = await scheduleIgdb(async () => {
+    const response = await request("https://api.igdb.com/v4/games", {
+      method: "POST",
+      headers: {
+        "Client-ID": process.env.TWITCH_CLIENT_ID ?? "",
+        Authorization: `Bearer ${access}`,
+        "Content-Type": "text/plain",
+        Accept: "application/json",
+      },
+      body: `${fields} ${query}`,
+    });
+    if (response.ok) return (await decode(response, gamesSchema)).map(gameFromIgdb);
+    await response.body?.cancel().catch(() => undefined);
+    if (response.status === 401 && retryAuth) return null;
+    if (response.status === 429) throw new ActionError(429, "igdb_rate_limited", "IGDB is busy. Try again in a moment.");
+    throw new ActionError(502, "igdb_request_failed", `IGDB returned HTTP ${response.status}.`);
+  }, deadline);
+  if (games) return games;
+  if (token?.value === access) token = undefined;
+  return requestGames(query, deadline, false);
+}
+
+// callers supply bounded, server-authored queries. never pass a raw action input here.
+export function igdbGames(query: string, deadline = Date.now() + 20_000): Promise<GameData[]> {
+  return requestGames(query, deadline);
 }
 
 export function searchGames(query: string, limit = 10) {

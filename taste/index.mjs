@@ -183,18 +183,20 @@ const reasonPhrases = {
   franchises: 'Franchise',
 };
 
-function explain(description, features, matches) {
+function explain(description, features, matches, caution = false) {
   const options = [];
   for (const { example, similarity: shared } of matches) {
     const { id, name, signal } = example;
-    if (signal.rating < 8 || signal.value <= 0 || !name || shared <= 0) continue;
+    const strengthSign = caution ? -signal.value : signal.value;
+    if (signal.rating === null || (caution ? signal.rating >= 7.5 : signal.rating < 8) || strengthSign <= 0 || !name || shared <= 0) continue;
     for (const [kind, mix] of Object.entries(NAMED_FIELDS)) {
       const terms = features.named[kind];
       const other = example.features.named[kind];
       for (const [key, mass] of terms) {
         if (!other.has(key)) continue;
         const feature = description.named[kind].get(key);
-        const strength = mix * mass / Math.sqrt(terms.size * other.size) * signal.value * shared;
+        const specificity = kind === 'franchises' ? 1.5 : kind === 'companies' ? 1.35 : 1;
+        const strength = specificity * mix * mass / Math.sqrt(terms.size * other.size) * strengthSign * shared;
         options.push({ key, strength, reason: {
           text: `${reasonPhrases[kind]}: ${feature}, shared with ${name} (your rating: ${signal.rating}/10)`,
           kind,
@@ -208,10 +210,12 @@ function explain(description, features, matches) {
   options.sort((a, b) => b.strength - a.strength || a.reason.source.id - b.reason.source.id || compareText(a.key, b.key));
   const reasons = [];
   const seen = new Set();
+  const sources = new Set();
   for (const { key, reason } of options) {
     const featureKey = `${reason.kind}:${key}`;
-    if (seen.has(featureKey)) continue;
+    if (seen.has(featureKey) || sources.has(reason.source.id)) continue;
     seen.add(featureKey);
+    sources.add(reason.source.id);
     reasons.push(reason);
     if (reasons.length === 2) break;
   }
@@ -252,11 +256,11 @@ function scoreGame(model, game) {
       confidence: matchingGames >= 3 && support >= 0.30 && agreement >= 0.30 ? 'moderate' : 'low',
       evidence: { matchingGames, support, agreement },
     },
-    explain: () => explain(description, features, matches),
+    explain: caution => explain(description, features, matches, caution),
   };
 }
 
-export function rankGames(model, candidates, { limit = 5, excludeIds = [] } = {}) {
+export function rankGames(model, candidates, { limit = 5, excludeIds = [], maxPerFranchise = Infinity, includeCautions = false } = {}) {
   const seen = new Set([...model.libraryIds, ...excludeIds]);
   const scored = [];
   for (const game of candidates) {
@@ -267,11 +271,24 @@ export function rankGames(model, candidates, { limit = 5, excludeIds = [] } = {}
   }
   scored.sort((a, b) => b.result.score - a.result.score || a.result.id - b.result.id);
   const count = Number.isFinite(limit) ? Math.max(0, Math.floor(limit)) : scored.length;
-  const head = scored.slice(0, count);
+  const head = [];
+  const used = new Set();
+  const franchiseCount = new Map();
+  for (const entry of scored) {
+    if (head.length === count) break;
+    const franchises = [...entry.features.named.franchises.keys()];
+    if (franchises.some(name => (franchiseCount.get(name) ?? 0) >= maxPerFranchise)) continue;
+    for (const name of franchises) franchiseCount.set(name, (franchiseCount.get(name) ?? 0) + 1);
+    head.push(entry);
+    used.add(entry.result.id);
+  }
 
   let wildcard = null;
   let best = -Infinity;
-  for (const candidate of scored.slice(count, count + 24)) {
+  const remaining = scored.filter(entry => !used.has(entry.result.id));
+  const otherFranchises = Number.isFinite(maxPerFranchise) ? remaining.filter(entry => [...entry.features.named.franchises.keys()]
+    .every(name => !franchiseCount.has(name))) : [];
+  for (const candidate of (otherFranchises.length ? otherFranchises : remaining).slice(0, 24)) {
     const nearest = head.reduce((max, pick) => Math.max(max, similarity(candidate.features, pick.features)), 0);
     const value = candidate.result.score - 0.45 * nearest;
     if (value > best) {
@@ -280,6 +297,10 @@ export function rankGames(model, candidates, { limit = 5, excludeIds = [] } = {}
     }
   }
 
-  const present = entry => ({ ...entry.result, reasons: entry.explain() });
+  const present = entry => ({
+    ...entry.result,
+    reasons: entry.explain(false),
+    ...(includeCautions && { cautions: entry.result.tasteScore < 0 ? entry.explain(true) : [] }),
+  });
   return { ranked: head.map(present), wildcard: wildcard ? present(wildcard) : null };
 }
