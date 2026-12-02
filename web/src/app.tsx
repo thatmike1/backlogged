@@ -8,6 +8,7 @@ import { Recall } from './backlogged/recall';
 import { GamePage } from './backlogged/game-page';
 import { useLibrary } from './backlogged/library';
 import { RateDialog, type RateTarget } from './backlogged/rate';
+import { ratingDemoRoute } from './backlogged/rating-dev';
 import { GameSearch } from './backlogged/search';
 import { Shelf } from './backlogged/shelf';
 
@@ -52,6 +53,7 @@ function AppShell() {
       <Route path="/game/:igdbId" element={<GamePage entries={entries} pending={library.pending} onRate={onRate} onChange={library.change} />} />
       <Route path="/recall" element={<Recall entries={entries} pending={library.pending} onChange={library.change} onRate={onRate} />} />
       <Route path="/compare" element={<Compare />} />
+      {ratingDemoRoute}
       <Route path="*" element={<main id="main-content" className="empty-content"><h1>Page not found</h1><Link to="/">Go to Discover</Link></main>} />
     </Routes>}
     {target && <RateDialog key={target.game.igdbId} target={target} entry={entry} forcedStatus={target.forcedStatus} pending={library.pending.has(target.game.igdbId)} onClose={() => setTarget(undefined)} onSave={fields => library.change(target.game, fields)} notice={notice?.gameId === target.game.igdbId && <div className="rate-notice" role={notice.error ? 'alert' : 'status'}>{noticeActions}</div>} />}
