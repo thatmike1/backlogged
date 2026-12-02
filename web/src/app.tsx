@@ -49,10 +49,10 @@ function AppShell() {
     {query.isPending ? <LoadingShell /> : query.isError && !query.data ? (
       <main id="main-content" className="empty-content"><h1>Can’t open the shelf</h1><p role="alert">{errorMessage(query.error)}</p><button className="press-button" type="button" onClick={() => void query.refetch()}>Try again</button></main>
     ) : <Routes>
-      <Route path="/" element={<Discover onRate={onRate} />} />
+      <Route path="/" element={<Discover />} />
       <Route path="/discover" element={<Navigate to="/" replace />} />
       <Route path="/shelf" element={<Shelf onRate={onRate} />} />
-      <Route path="/game/:igdbId" element={<GamePage onRate={onRate} />} />
+      <Route path="/game/:igdbId" element={<GamePage />} />
       <Route path="/recall" element={<Recall onRate={onRate} />} />
       <Route path="/compare" element={<Compare />} />
       {ratingDemoRoute}
