@@ -87,6 +87,24 @@ export function getDb(path = process.env.BACKLOGGED_DB ?? DB_PATH): DatabaseSync
 }
 
 /**
+ * open an existing database file as it is: no seeding, no schema changes, no rating shift. for maintenance commands
+ * that must see the file's real state (scripts/undo-rating-shift.ts). throws when the file does not exist or is
+ * the published seed.
+ */
+export function openExisting(path = process.env.BACKLOGGED_DB ?? DB_PATH): DatabaseSync {
+  const filename = resolve(path);
+  const current = statSync(filename, { throwIfNoEntry: false });
+  if (!current?.isFile()) throw new Error(`No database at ${filename}.`);
+  const seed = statSync(SEED_PATH);
+  if (filename === SEED_PATH || (current.dev === seed.dev && current.ino === seed.ino)) {
+    throw new Error("That is the published seed, not a library. Open a runtime copy.");
+  }
+  const db = new DatabaseSync(filename);
+  db.exec("PRAGMA busy_timeout = 5000");
+  return db;
+}
+
+/**
  * convert row from database to Game type
  */
 function rowToGame(row: Record<string, unknown>): Game {

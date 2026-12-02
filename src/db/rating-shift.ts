@@ -74,23 +74,32 @@ export type UndoReport = {
   snapshot: string | null;
 };
 
+const notShifted = (state: ShiftState | null) =>
+  new Error(`Nothing to undo: the rating shift is ${state ?? "not applied"} in this database.`);
+
 /**
- * put every rating back up one point. a rating untouched since the shift goes back to its recorded original (which
- * also undoes the floor at 1 exactly); one rated or edited since moves up one, capped at 10. afterwards every
- * untouched row is checked against its recorded original, and the database is marked undone so the shift never
- * runs again on open. the thresholds commit has to be reverted with it, or the code reads the old scale as the new.
+ * put every rating back up one point. each rating is judged on its own value: one that still equals what the shift
+ * made of its recorded original (the same game, the same row) goes back to that original exactly, which also undoes
+ * the floor at 1 (an original 1.5 that became 1 returns to 1.5); any other rating was set on the new scale and moves
+ * up one, capped at 10. `updated_at` plays no part, so a note or hours edit never changes how a rating comes back.
+ * the marker is checked again under the write lock, so two overlapping runs cannot both apply. afterwards every
+ * restored row is checked against its recorded original, and the database is marked undone so the shift never runs
+ * again on open. the thresholds commit has to be reverted with it, or the code reads the old scale as the new.
+ * `hooks.beforeLock` runs between the snapshot and the write lock; tests use it to stage a competing run.
  */
-export function undoRatingShift(db: DatabaseSync, filename: string | null): UndoReport {
+export function undoRatingShift(db: DatabaseSync, filename: string | null, hooks: { beforeLock?: () => void } = {}): UndoReport {
   const state = ratingShiftState(db);
-  if (state !== "shifted") throw new Error(`Nothing to undo: the rating shift is ${state ?? "not applied"} in this database.`);
+  if (state !== "shifted") throw notShifted(state);
   const snapshot = filename ? snapshotBeside(db, filename, "rating-unshift") : null;
+  hooks.beforeLock?.();
   db.exec("BEGIN IMMEDIATE");
   try {
-    // untouched: the same row, still at exactly its shifted value, never saved since
-    const untouched = new Set(db.prepare(`
+    const locked = ratingShiftState(db);
+    if (locked !== "shifted") throw notShifted(locked);
+    // as the shift left it: the same row and game, at exactly the value the shift made of its original
+    const asShifted = new Set(db.prepare(`
       SELECT l.id FROM library l JOIN rating_shift s ON s.library_id = l.id
       WHERE l.game_id = s.game_id AND l.user_rating = max(?, s.original_rating - 1)
-        AND l.updated_at IS s.original_updated_at
     `).all(RATING_MIN).map(({ id }) => id as number));
     const restore = db.prepare("UPDATE library SET user_rating = (SELECT original_rating FROM rating_shift WHERE library_id = ?) WHERE id = ?");
     const raise = db.prepare("UPDATE library SET user_rating = ? WHERE id = ?");
@@ -98,7 +107,7 @@ export function undoRatingShift(db: DatabaseSync, filename: string | null): Undo
     let clamped = 0;
     for (const { id, user_rating } of db.prepare("SELECT id, user_rating FROM library WHERE user_rating IS NOT NULL").all()) {
       const libraryId = id as number;
-      if (untouched.has(libraryId)) {
+      if (asShifted.has(libraryId)) {
         restore.run(libraryId, libraryId);
         continue;
       }
@@ -108,13 +117,12 @@ export function undoRatingShift(db: DatabaseSync, filename: string | null): Undo
       editedSince += 1;
     }
     const wrong = db.prepare(`
-      SELECT l.id FROM library l JOIN rating_shift s ON s.library_id = l.id
-      WHERE l.user_rating IS NOT s.original_rating OR l.updated_at IS NOT s.original_updated_at
-    `).all().filter(({ id }) => untouched.has(id as number));
-    if (wrong.length) throw new Error(`${wrong.length} untouched ratings did not come back to their recorded originals.`);
+      SELECT l.id FROM library l JOIN rating_shift s ON s.library_id = l.id WHERE l.user_rating IS NOT s.original_rating
+    `).all().filter(({ id }) => asShifted.has(id as number));
+    if (wrong.length) throw new Error(`${wrong.length} ratings did not come back to their recorded originals.`);
     db.prepare("UPDATE migrations SET state = 'undone', applied_at = ? WHERE name = ?").run(new Date().toISOString(), RATING_SHIFT);
     db.exec("COMMIT");
-    return { restored: untouched.size, editedSince, clamped, snapshot };
+    return { restored: asShifted.size, editedSince, clamped, snapshot };
   } catch (error) {
     db.exec("ROLLBACK");
     throw error;
