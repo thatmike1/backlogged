@@ -1,0 +1,31 @@
+/* a shelf game named inside a reason sentence: small cover, name, his rating */
+.shelf-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  max-width: 100%;
+  padding: 1px 3px;
+  border: 1px solid var(--ink);
+  border-radius: 5px;
+  color: var(--ink);
+  background: white;
+  font-size: .83em;
+  font-weight: 700;
+  line-height: 1.2;
+  text-decoration: none;
+  vertical-align: 1px;
+  transition: background-color var(--duration-hover) ease, transform var(--duration-press) var(--ease-out);
+}
+@media (hover: hover) and (pointer: fine) {
+  .shelf-chip:hover { background: var(--lilac); color: var(--ink); }
+}
+.shelf-chip:active { transform: translateY(1px); }
+.shelf-chip img { width: 13px; height: 17px; border-radius: 2px; object-fit: cover; }
+.shelf-chip-name { min-width: 0; overflow-wrap: anywhere; }
+.shelf-chip strong { padding: 1px 3px; border-radius: 3px; color: white; background: var(--ink); font-family: var(--display); }
+/* a vibe rating, as on a cover: dashed and pale */
+.shelf-chip strong.shelf-chip-vibe { color: var(--ink); background: var(--paper); outline: 1px dashed var(--ink); outline-offset: -1px; }
+
+/* Add to wishlist, Not for me, Played it */
+.pick-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 10px; }
+.pick-played { font-size: .88rem; padding: 5px 2px; }

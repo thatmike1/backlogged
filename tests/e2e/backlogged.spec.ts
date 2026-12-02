@@ -93,14 +93,16 @@ test("rating a discovery pick deals a new list and refits the taste evidence", a
   const pick = page.getByRole("article", { name: prism.name, exact: true });
   await pick.getByRole("button", { name: "Played it" }).click();
   const dialog = page.getByRole("dialog", { name: `Rate ${prism.name}` });
-  await dialog.getByRole("button", { name: "Rate 10 out of 10" }).click();
+  // the panel opens on the rating: 0 is ten, Enter saves and closes it
+  await page.keyboard.press("0");
+  await page.keyboard.press("Enter");
+  await expect(dialog).toHaveCount(0);
   await expect(toast(page, `Rated ${prism.name} 10 and added it to Played.`)).toBeVisible();
-  await dialog.getByRole("button", { name: "Close rating" }).click();
 
   const sequel = page.getByRole("article", { name: prismSequel.name, exact: true });
   await expect(pick).toHaveCount(0);
   await expect(sequel.getByRole("link", { name: `${prism.name}, your rating 10 out of 10` })).toBeVisible();
-  const canon = page.getByRole("region", { name: /From your 10s|For your shelf/ });
+  const canon = page.getByRole("region", { name: /From your canon|For your shelf/ });
   await expect(canon.getByRole("article", { name: prismSequel.name, exact: true })).toBeVisible();
   expect(backlogged.entry(prism.igdbId)).toMatchObject({ status: "played", userRating: 10 });
 });
@@ -229,9 +231,9 @@ test("a cached related pick stays actionable during an outage and moves to the s
   });
   expect(scrolled).toBeGreaterThan(0);
   const choices = page.getByRole("group", { name: `Actions for ${candidate.name}` });
-  await choices.getByRole("button", { name: "Want it" }).waitFor();
+  await choices.getByRole("button", { name: "Add to wishlist" }).waitFor();
   backlogged.stopLookups();
-  await choices.getByRole("button", { name: "Want it" }).click();
+  await choices.getByRole("button", { name: "Add to wishlist" }).click();
   await expect(toast(page, `Added ${candidate.name} to Wishlist.`)).toBeVisible();
   await expect(choices).toHaveCount(0);
   await expect(savedLane.getByRole("link", { name: candidate.name })).toBeVisible();
