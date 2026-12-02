@@ -245,9 +245,9 @@ function DiscoverDeck({ entries, pending, onChange, onRate }: RecallProps) {
         <RecallHeader queue="discover">Games not on your shelf yet. Played it? Tap a number, or keep it unrated. Suggestions you haven’t answered come first.</RecallHeader>
         <div className="recall-batches" role="group" aria-label="Find a batch">
           {choices.map(choice => <button key={choice.mode} type="button" className="recall-batch-choice" aria-pressed={mode === choice.mode} onClick={() => chooseMode(choice.mode)}>{choice.label}</button>)}
-          {mode === 'favorites' && <button className="recall-batch-choice" type="button" disabled={loading} onClick={() => load({ mode: 'favorites' })}>New batch</button>}
+          {(mode === 'favorites' || mode === 'recommended') && <button className="recall-batch-choice" type="button" disabled={loading} onClick={() => load({ mode })}>New batch</button>}
         </div>
-        {mode !== 'favorites' && <form className="recall-batch-form" onSubmit={event => {
+        {(mode === 'year' || mode === 'genre') && <form className="recall-batch-form" onSubmit={event => {
           event.preventDefault();
           if (mode === 'year') load({ mode, year: Number(year) });
           if (mode === 'genre' && genre.trim()) load({ mode, genre: genre.trim() });
