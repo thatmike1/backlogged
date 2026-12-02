@@ -1,7 +1,8 @@
-import Database from "better-sqlite3";
-import { mkdirSync, existsSync } from "fs";
-import { dirname, join } from "path";
-import { fileURLToPath } from "url";
+import { chmodSync, constants, copyFileSync, existsSync, linkSync, mkdirSync, rmSync, statSync } from "node:fs";
+import { randomUUID } from "node:crypto";
+import { dirname, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+import { DatabaseSync, type SQLInputValue } from "node:sqlite";
 import type {
   Game,
   LibraryEntry,
@@ -12,33 +13,78 @@ import type {
   RecommendationResponse,
   LibraryFilters,
 } from "../types/index.js";
+import { schema } from "./schema.js";
+import { emptyMetadata, gameMetadata, type GameData } from "../types/index.js";
 
-const __dirname = dirname(fileURLToPath(import.meta.url));
-const DATA_DIR = join(__dirname, "../../data");
-const DB_PATH = join(DATA_DIR, "backlogged.db");
+const SEED_PATH = fileURLToPath(new URL("../../backlogged.db", import.meta.url));
+const DB_PATH = fileURLToPath(new URL("../../data/backlogged.db", import.meta.url));
 
-/**
- * ensure data directory exists
- */
-function ensureDataDir(): void {
-  if (!existsSync(DATA_DIR)) {
-    mkdirSync(DATA_DIR, { recursive: true });
+export function transaction<T>(db: DatabaseSync, run: () => T): T {
+  db.exec("BEGIN IMMEDIATE");
+  try {
+    const result = run();
+    db.exec("COMMIT");
+    return result;
+  } catch (error) {
+    db.exec("ROLLBACK");
+    throw error;
   }
 }
 
-/**
- * get database connection
- */
-export function getDb(): Database.Database {
-  ensureDataDir();
-  return new Database(DB_PATH);
+export function getDb(path = process.env.BACKLOGGED_DB ?? DB_PATH): DatabaseSync {
+  const filename = path === ":memory:" ? path : resolve(path);
+  if (filename === SEED_PATH) throw new Error("Open a runtime copy of the seed database.");
+  if (filename !== ":memory:") {
+    mkdirSync(dirname(filename), { recursive: true, mode: 0o700 });
+    if (filename === DB_PATH && !existsSync(filename)) {
+      const temp = `${filename}.seed-${randomUUID()}.db`;
+      try {
+        copyFileSync(SEED_PATH, temp, constants.COPYFILE_EXCL);
+        chmodSync(temp, 0o600);
+        // link publishes the complete copy, and a competing initializer cannot overwrite it.
+        linkSync(temp, filename);
+      } catch (error) {
+        if (!(error instanceof Error && "code" in error && error.code === "EEXIST")) throw error;
+      } finally {
+        rmSync(temp, { force: true });
+      }
+    }
+    const current = statSync(filename, { throwIfNoEntry: false });
+    const seed = statSync(SEED_PATH);
+    if (current?.dev === seed.dev && current.ino === seed.ino) {
+      throw new Error("Open a runtime copy of the seed database.");
+    }
+  }
+
+  const db = new DatabaseSync(filename);
+  try {
+    db.exec("PRAGMA busy_timeout = 5000");
+    const hasGames = db.prepare("SELECT 1 FROM sqlite_schema WHERE name = 'games'").get();
+    const hasMetadata = () => db.prepare("SELECT 1 FROM sqlite_schema WHERE name = 'game_metadata'").get();
+    if (hasGames && !hasMetadata() && filename !== ":memory:") {
+      const backup = filename.replace(/\.db$/, "") + `.pre-metadata-${randomUUID()}.db`;
+      // sqlite copies committed pages from both the main file and any journal.
+      db.prepare("VACUUM INTO ?").run(backup);
+      chmodSync(backup, 0o600);
+    }
+    if (!hasMetadata()) transaction(db, () => db.exec(schema));
+    return db;
+  } catch (error) {
+    db.close();
+    throw error;
+  }
 }
 
 /**
  * convert row from database to Game type
  */
 function rowToGame(row: Record<string, unknown>): Game {
+  const metadata = gameMetadata.safeParse(
+    typeof row.metadata === "string" ? JSON.parse(row.metadata) : undefined,
+  );
   return {
+    ...emptyMetadata,
+    ...(metadata.success ? metadata.data : {}),
     id: row.id as number,
     igdbId: row.igdb_id as number,
     name: row.name as string,
@@ -85,8 +131,8 @@ function rowToLibraryEntry(row: Record<string, unknown>): LibraryEntry {
  * insert or update a game from IGDB data
  */
 export function upsertGame(
-  db: Database.Database,
-  game: Omit<Game, "id" | "createdAt" | "updatedAt">,
+  db: DatabaseSync,
+  game: GameData,
 ): number {
   const stmt = db.prepare(`
     INSERT INTO games (igdb_id, name, slug, summary, storyline, cover_url, release_date, rating, rating_count, genres, themes, platforms, game_modes, similar_games)
@@ -108,7 +154,7 @@ export function upsertGame(
       updated_at = CURRENT_TIMESTAMP
   `);
 
-  const result = stmt.run(
+  stmt.run(
     game.igdbId,
     game.name,
     game.slug,
@@ -127,15 +173,27 @@ export function upsertGame(
 
   // get the id of the inserted/updated game
   const idStmt = db.prepare("SELECT id FROM games WHERE igdb_id = ?");
-  const row = idStmt.get(game.igdbId) as { id: number };
-  return row.id;
+  const id = idStmt.get(game.igdbId)?.id;
+  if (typeof id !== "number") throw new Error("Game was not saved.");
+  if (game.metadata) {
+    db.prepare(`
+      INSERT INTO game_metadata (game_id, payload) VALUES (?, ?)
+      ON CONFLICT(game_id) DO UPDATE SET payload = excluded.payload
+    `).run(id, JSON.stringify(game.metadata));
+  }
+  return id;
 }
+
+const gameQuery = `
+  SELECT g.*, m.payload AS metadata
+  FROM games g LEFT JOIN game_metadata m ON m.game_id = g.id
+`;
 
 /**
  * get a game by internal id
  */
-export function getGameById(db: Database.Database, id: number): Game | null {
-  const stmt = db.prepare("SELECT * FROM games WHERE id = ?");
+export function getGameById(db: DatabaseSync, id: number): Game | null {
+  const stmt = db.prepare(gameQuery + " WHERE g.id = ?");
   const row = stmt.get(id) as Record<string, unknown> | undefined;
   return row ? rowToGame(row) : null;
 }
@@ -144,10 +202,10 @@ export function getGameById(db: Database.Database, id: number): Game | null {
  * get a game by IGDB id
  */
 export function getGameByIgdbId(
-  db: Database.Database,
+  db: DatabaseSync,
   igdbId: number,
 ): Game | null {
-  const stmt = db.prepare("SELECT * FROM games WHERE igdb_id = ?");
+  const stmt = db.prepare(gameQuery + " WHERE g.igdb_id = ?");
   const row = stmt.get(igdbId) as Record<string, unknown> | undefined;
   return row ? rowToGame(row) : null;
 }
@@ -155,11 +213,11 @@ export function getGameByIgdbId(
 /**
  * search games by name
  */
-export function searchGames(db: Database.Database, query: string): Game[] {
+export function searchGames(db: DatabaseSync, query: string): Game[] {
   const stmt = db.prepare(
-    "SELECT * FROM games WHERE name LIKE ? ORDER BY name LIMIT 50",
+    gameQuery + " WHERE instr(lower(g.name), lower(?)) > 0 ORDER BY g.name LIMIT 50",
   );
-  const rows = stmt.all(`%${query}%`) as Record<string, unknown>[];
+  const rows = stmt.all(query) as Record<string, unknown>[];
   return rows.map(rowToGame);
 }
 
@@ -171,37 +229,27 @@ export function searchGames(db: Database.Database, query: string): Game[] {
  * add a game to the library
  */
 export function addToLibrary(
-  db: Database.Database,
+  db: DatabaseSync,
   gameId: number,
   status: GameStatus,
-  options?: { userRating?: number; notes?: string; hoursPlayed?: number },
+  options?: Partial<Pick<LibraryEntry, "userRating" | "notes" | "hoursPlayed">>,
 ): number {
-  const stmt = db.prepare(`
+  const row = db.prepare(`
     INSERT INTO library (game_id, status, user_rating, notes, hours_played)
     VALUES (?, ?, ?, ?, ?)
-    ON CONFLICT(game_id) DO UPDATE SET
-      status = excluded.status,
-      user_rating = COALESCE(excluded.user_rating, library.user_rating),
-      notes = COALESCE(excluded.notes, library.notes),
-      hours_played = COALESCE(excluded.hours_played, library.hours_played),
-      updated_at = CURRENT_TIMESTAMP
-  `);
-
-  const result = stmt.run(
-    gameId,
-    status,
-    options?.userRating ?? null,
-    options?.notes ?? null,
-    options?.hoursPlayed ?? null,
-  );
-  return result.lastInsertRowid as number;
+    ON CONFLICT(game_id) DO NOTHING
+    RETURNING id
+  `).get(gameId, status, options?.userRating ?? null, options?.notes ?? null, options?.hoursPlayed ?? null);
+  const id = row?.id ?? getLibraryEntry(db, gameId)?.id;
+  if (typeof id !== "number") throw new Error("Library entry was not saved.");
+  return id;
 }
 
 /**
  * update library entry
  */
 export function updateLibraryEntry(
-  db: Database.Database,
+  db: DatabaseSync,
   gameId: number,
   updates: Partial<
     Pick<
@@ -216,7 +264,7 @@ export function updateLibraryEntry(
   >,
 ): void {
   const fields: string[] = [];
-  const values: unknown[] = [];
+  const values: SQLInputValue[] = [];
 
   if (updates.status !== undefined) {
     fields.push("status = ?");
@@ -257,16 +305,16 @@ export function updateLibraryEntry(
 /**
  * remove a game from library
  */
-export function removeFromLibrary(db: Database.Database, gameId: number): void {
+export function removeFromLibrary(db: DatabaseSync, gameId: number): boolean {
   const stmt = db.prepare("DELETE FROM library WHERE game_id = ?");
-  stmt.run(gameId);
+  return Number(stmt.run(gameId).changes) > 0;
 }
 
 /**
  * get library entry for a game
  */
 export function getLibraryEntry(
-  db: Database.Database,
+  db: DatabaseSync,
   gameId: number,
 ): LibraryEntry | null {
   const stmt = db.prepare("SELECT * FROM library WHERE game_id = ?");
@@ -278,18 +326,25 @@ export function getLibraryEntry(
  * get all library entries with game data
  */
 export function getLibrary(
-  db: Database.Database,
+  db: DatabaseSync,
   filters?: LibraryFilters,
+  gameId?: number,
 ): LibraryEntryWithGame[] {
   let query = `
-    SELECT l.*, g.*,
-           l.id as library_id, g.id as game_id
+    SELECT g.*, l.*, g.id AS game_row_id,
+           g.created_at AS game_created_at, g.updated_at AS game_updated_at,
+           m.payload AS metadata
     FROM library l
     JOIN games g ON l.game_id = g.id
+    LEFT JOIN game_metadata m ON m.game_id = g.id
     WHERE 1=1
   `;
-  const params: unknown[] = [];
+  const params: SQLInputValue[] = [];
 
+  if (gameId !== undefined) {
+    query += " AND l.game_id = ?";
+    params.push(gameId);
+  }
   if (filters?.status) {
     query += " AND l.status = ?";
     params.push(filters.status);
@@ -303,39 +358,39 @@ export function getLibrary(
     params.push(filters.maxRating);
   }
   if (filters?.search) {
-    query += " AND g.name LIKE ?";
-    params.push(`%${filters.search}%`);
+    query += " AND instr(lower(g.name), lower(?)) > 0";
+    params.push(filters.search);
   }
 
-  query += " ORDER BY l.updated_at DESC";
+  query += " ORDER BY l.updated_at DESC, l.id DESC";
+  const categoriesByGame = new Map<number, Category[]>();
+  for (const row of db.prepare(`
+    SELECT gc.game_id, c.* FROM categories c
+    JOIN game_categories gc ON c.id = gc.category_id
+    ORDER BY c.name
+  `).all()) {
+    if (typeof row.game_id !== "number") continue;
+    const categories = categoriesByGame.get(row.game_id) ?? [];
+    categories.push(rowToCategory(row));
+    categoriesByGame.set(row.game_id, categories);
+  }
 
-  const stmt = db.prepare(query);
-  const rows = stmt.all(...params) as Record<string, unknown>[];
-
-  return rows.map((row) => {
-    // get categories for this game
-    const catStmt = db.prepare(`
-      SELECT c.* FROM categories c
-      JOIN game_categories gc ON c.id = gc.category_id
-      WHERE gc.game_id = ?
-    `);
-    const categories = catStmt.all(row.game_id) as Category[];
-
+  return db.prepare(query).all(...params).map((row) => {
+    const entry = rowToLibraryEntry(row);
     return {
-      id: row.library_id as number,
-      gameId: row.game_id as number,
-      status: row.status as GameStatus,
-      userRating: row.user_rating as number | null,
-      notes: row.notes as string | null,
-      hoursPlayed: row.hours_played as number | null,
-      completedAt: row.completed_at as string | null,
-      startedAt: row.started_at as string | null,
-      createdAt: row.created_at as string,
-      updatedAt: row.updated_at as string,
-      game: rowToGame(row),
-      categories,
+      ...entry,
+      game: rowToGame({
+        ...row,
+        id: row.game_row_id,
+        created_at: row.game_created_at,
+        updated_at: row.game_updated_at,
+      }),
+      categories: categoriesByGame.get(entry.gameId) ?? [],
     };
-  });
+  }).filter(({ game, categories }) =>
+    (!filters?.genres?.length || filters.genres.some((genre) => game.genres.includes(genre))) &&
+    (!filters?.categories?.length || filters.categories.some((name) => categories.some((category) => category.name === name)))
+  );
 }
 
 /**
@@ -356,28 +411,28 @@ export interface RawLibraryStats {
 /**
  * get library stats
  */
-export function getLibraryStats(db: Database.Database): RawLibraryStats {
+export function getLibraryStats(db: DatabaseSync): RawLibraryStats {
   const stmt = db.prepare(`
     SELECT
       COUNT(*) as total,
-      SUM(CASE WHEN status = 'played' THEN 1 ELSE 0 END) as played,
-      SUM(CASE WHEN status = 'playing' THEN 1 ELSE 0 END) as playing,
-      SUM(CASE WHEN status = 'backlog' THEN 1 ELSE 0 END) as backlog,
-      SUM(CASE WHEN status = 'dropped' THEN 1 ELSE 0 END) as dropped,
-      SUM(CASE WHEN status = 'wishlist' THEN 1 ELSE 0 END) as wishlist,
-      SUM(CASE WHEN status = 'skipped' THEN 1 ELSE 0 END) as skipped,
+      COUNT(CASE WHEN status = 'played' THEN 1 END) as played,
+      COUNT(CASE WHEN status = 'playing' THEN 1 END) as playing,
+      COUNT(CASE WHEN status = 'backlog' THEN 1 END) as backlog,
+      COUNT(CASE WHEN status = 'dropped' THEN 1 END) as dropped,
+      COUNT(CASE WHEN status = 'wishlist' THEN 1 END) as wishlist,
+      COUNT(CASE WHEN status = 'skipped' THEN 1 END) as skipped,
       AVG(user_rating) as avg_rating,
       SUM(hours_played) as total_hours
     FROM library
   `);
-  return stmt.get() as RawLibraryStats;
+  return stmt.get() as unknown as RawLibraryStats;
 }
 
 /**
  * get top genres from library
  */
 export function getTopGenres(
-  db: Database.Database,
+  db: DatabaseSync,
   limit: number = 10,
 ): Array<{ genre: string; count: number }> {
   const stmt = db.prepare(`
@@ -417,7 +472,7 @@ export function getTopGenres(
  * create a category
  */
 export function createCategory(
-  db: Database.Database,
+  db: DatabaseSync,
   name: string,
   description?: string,
   color?: string,
@@ -432,16 +487,26 @@ export function createCategory(
 /**
  * get all categories
  */
-export function getCategories(db: Database.Database): Category[] {
+function rowToCategory(row: Record<string, unknown>): Category {
+  return {
+    id: row.id as number,
+    name: row.name as string,
+    description: row.description as string | null,
+    color: row.color as string | null,
+    createdAt: row.created_at as string,
+  };
+}
+
+export function getCategories(db: DatabaseSync): Category[] {
   const stmt = db.prepare("SELECT * FROM categories ORDER BY name");
-  return stmt.all() as Category[];
+  return stmt.all().map(rowToCategory);
 }
 
 /**
  * add game to category
  */
 export function addGameToCategory(
-  db: Database.Database,
+  db: DatabaseSync,
   gameId: number,
   categoryId: number,
 ): void {
@@ -455,7 +520,7 @@ export function addGameToCategory(
  * remove game from category
  */
 export function removeGameFromCategory(
-  db: Database.Database,
+  db: DatabaseSync,
   gameId: number,
   categoryId: number,
 ): void {
@@ -473,7 +538,7 @@ export function removeGameFromCategory(
  * log a recommendation
  */
 export function logRecommendation(
-  db: Database.Database,
+  db: DatabaseSync,
   gameId: number,
   context?: string,
 ): number {
@@ -488,7 +553,7 @@ export function logRecommendation(
  * update recommendation response
  */
 export function updateRecommendationResponse(
-  db: Database.Database,
+  db: DatabaseSync,
   logId: number,
   response: RecommendationResponse,
 ): void {
@@ -502,47 +567,69 @@ export function updateRecommendationResponse(
  * get recommendation history for a game
  */
 export function getRecommendationHistory(
-  db: Database.Database,
+  db: DatabaseSync,
   gameId: number,
 ): RecommendationLog[] {
   const stmt = db.prepare(
     "SELECT * FROM recommendation_log WHERE game_id = ? ORDER BY recommended_at DESC",
   );
-  return stmt.all(gameId) as RecommendationLog[];
+  return stmt.all(gameId).map(rowToRecommendation);
 }
 
 /**
  * get recent recommendations
  */
 export function getRecentRecommendations(
-  db: Database.Database,
+  db: DatabaseSync,
   limit = 20,
 ): Array<RecommendationLog & { game: Game }> {
-  const stmt = db.prepare(`
-    SELECT r.*, g.*,
-           r.id as rec_id
-    FROM recommendation_log r
-    JOIN games g ON r.game_id = g.id
-    ORDER BY r.recommended_at DESC
-    LIMIT ?
-  `);
-  const rows = stmt.all(limit) as Record<string, unknown>[];
+  return db.prepare(recommendationQuery + " ORDER BY r.recommended_at DESC, r.id DESC LIMIT ?")
+    .all(limit).map(recommendationWithGame);
+}
 
-  return rows.map((row) => ({
-    id: row.rec_id as number,
+const recommendationQuery = `
+  SELECT g.*, r.*, g.id AS game_row_id, m.payload AS metadata
+  FROM recommendation_log r
+  JOIN games g ON r.game_id = g.id
+  LEFT JOIN game_metadata m ON m.game_id = g.id
+`;
+
+function rowToRecommendation(row: Record<string, unknown>): RecommendationLog {
+  return {
+    id: row.id as number,
     gameId: row.game_id as number,
     recommendedAt: row.recommended_at as string,
     context: row.context as string | null,
     response: row.response as RecommendationResponse | null,
     respondedAt: row.responded_at as string | null,
-    game: rowToGame(row),
-  }));
+  };
+}
+
+function recommendationWithGame(row: Record<string, unknown>) {
+  return { ...rowToRecommendation(row), game: rowToGame({ ...row, id: row.game_row_id }) };
+}
+
+export function getRecommendation(db: DatabaseSync, id: number) {
+  const row = db.prepare(recommendationQuery + " WHERE r.id = ?").get(id);
+  return row ? recommendationWithGame(row) : null;
+}
+
+export function gamesForBackfill(db: DatabaseSync, limit: number, refresh: boolean): number[] {
+  return db.prepare(`
+    SELECT g.igdb_id
+    FROM library l JOIN games g ON g.id = l.game_id
+    LEFT JOIN game_metadata m ON m.game_id = g.id
+    WHERE (? = 1 OR m.game_id IS NULL)
+    ORDER BY CASE l.status WHEN 'played' THEN 0 WHEN 'playing' THEN 1 WHEN 'backlog' THEN 2 WHEN 'skipped' THEN 4 ELSE 3 END,
+             l.user_rating DESC, g.id
+    LIMIT ?
+  `).all(Number(refresh), limit).flatMap(({ igdb_id }) => typeof igdb_id === "number" ? [igdb_id] : []);
 }
 
 /**
  * get games that were rejected (to avoid recommending again)
  */
-export function getRejectedGameIds(db: Database.Database): number[] {
+export function getRejectedGameIds(db: DatabaseSync): number[] {
   const stmt = db.prepare(
     "SELECT DISTINCT game_id FROM recommendation_log WHERE response = 'rejected'",
   );

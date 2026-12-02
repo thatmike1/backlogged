@@ -24,6 +24,12 @@ CREATE TABLE IF NOT EXISTS games (
   updated_at TEXT DEFAULT CURRENT_TIMESTAMP
 );
 
+-- expanded game data can be filled independently of personal library fields
+CREATE TABLE IF NOT EXISTS game_metadata (
+  game_id INTEGER PRIMARY KEY REFERENCES games(id) ON DELETE CASCADE,
+  payload TEXT NOT NULL CHECK (json_valid(payload))
+);
+
 -- library table: user's game collection
 CREATE TABLE IF NOT EXISTS library (
   id INTEGER PRIMARY KEY AUTOINCREMENT,

@@ -1,27 +1,43 @@
-/**
- * game status in user's library
- */
-export type GameStatus =
-  | "backlog"
-  | "playing"
-  | "played"
-  | "dropped"
-  | "wishlist"
-  | "skipped";
+import { z } from "zod";
 
-/**
- * recommendation response from user
- */
-export type RecommendationResponse =
-  | "accepted"
-  | "rejected"
-  | "played"
-  | "maybe_later";
+export const gameStatus = z.enum(["backlog", "playing", "played", "dropped", "wishlist", "skipped"]);
+export type GameStatus = z.infer<typeof gameStatus>;
+
+export const recommendationResponse = z.enum(["accepted", "rejected", "played", "maybe_later"]);
+export type RecommendationResponse = z.infer<typeof recommendationResponse>;
+
+export const gameMetadata = z.object({
+  artworks: z.array(z.string()),
+  screenshots: z.array(z.string()),
+  keywords: z.array(z.string()),
+  playerPerspectives: z.array(z.string()),
+  developers: z.array(z.string()),
+  gameType: z.string().nullable(),
+  franchises: z.array(z.string()).default([]),
+  criticRating: z.number().nullable().default(null),
+  criticRatingCount: z.number().int().nullable().default(null),
+  communityRating: z.number().nullable().default(null),
+  communityRatingCount: z.number().int().nullable().default(null),
+});
+export type GameMetadata = z.infer<typeof gameMetadata>;
+export const emptyMetadata: GameMetadata = {
+  artworks: [],
+  screenshots: [],
+  keywords: [],
+  playerPerspectives: [],
+  developers: [],
+  gameType: null,
+  franchises: [],
+  criticRating: null,
+  criticRatingCount: null,
+  communityRating: null,
+  communityRatingCount: null,
+};
 
 /**
  * game data from IGDB (cached locally)
  */
-export interface Game {
+export interface Game extends GameMetadata {
   id: number;
   igdbId: number;
   name: string;
@@ -40,6 +56,10 @@ export interface Game {
   createdAt: string;
   updatedAt: string;
 }
+
+export type GameData = Omit<Game, "id" | "createdAt" | "updatedAt" | keyof GameMetadata> & {
+  metadata?: GameMetadata;
+};
 
 /**
  * user's library entry for a game
@@ -86,34 +106,6 @@ export interface RecommendationLog {
   context: string | null;
   response: RecommendationResponse | null;
   respondedAt: string | null;
-}
-
-/**
- * IGDB API response types
- */
-export interface IgdbGame {
-  id: number;
-  name: string;
-  slug: string;
-  summary?: string;
-  storyline?: string;
-  cover?: { url: string };
-  first_release_date?: number;
-  total_rating?: number;
-  total_rating_count?: number;
-  genres?: Array<{ name: string }>;
-  themes?: Array<{ name: string }>;
-  platforms?: Array<{ name: string }>;
-  game_modes?: Array<{ name: string }>;
-  similar_games?: number[];
-}
-
-/**
- * IGDB authentication token
- */
-export interface IgdbToken {
-  accessToken: string;
-  expiresAt: number;
 }
 
 /**
