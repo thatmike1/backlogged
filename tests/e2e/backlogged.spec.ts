@@ -10,6 +10,15 @@ import { expect, games, recallGames, test } from "./fixtures.js";
 const run = promisify(execFile);
 const { favorite, clockPick, prism, prismSequel, searchOnly, cliOnly } = games;
 
+/** the toast that says `text`, for reading it or using its Undo */
+function toast(page: Page, text: string) {
+  return page.getByRole("listitem").filter({ hasText: text });
+}
+
+async function undo(page: Page, text: string) {
+  await toast(page, text).getByRole("button", { name: "Undo", exact: true }).click();
+}
+
 async function openRating(page: Page, gameName: string) {
   const name = `Rate ${gameName}`;
   await page.getByRole("button", { name, exact: true }).click();
@@ -20,13 +29,15 @@ test("rates a shelf cover in half points and persists the rating and status", as
   await page.goto("/shelf");
   const dialog = await openRating(page, favorite.name);
   await dialog.getByRole("button", { name: "Rate 8 out of 10" }).click();
-  await dialog.getByText("Saved Clock Orchard.").waitFor();
+  await toast(page, "Rated Clock Orchard 8.").waitFor();
   await dialog.getByRole("button", { name: "Toggle half point" }).click();
+  await expect(toast(page, "Rated Clock Orchard 8.5.")).toBeVisible();
   await expect(dialog.getByText("8.5/10")).toBeVisible();
   await expect.poll(() => backlogged.entry(favorite.igdbId)?.userRating).toBe(8.5);
 
   await dialog.getByRole("button", { name: "Playing", exact: true }).click();
   await expect(dialog.getByRole("button", { name: "Playing", exact: true })).toHaveAttribute("aria-pressed", "true");
+  await expect(toast(page, "Moved Clock Orchard to Playing.")).toBeVisible();
   await expect.poll(() => backlogged.entry(favorite.igdbId)?.status).toBe("playing");
 
   await page.reload();
@@ -58,7 +69,7 @@ test("slash search can find games during initial load and only adds after the sh
     releaseLibrary();
     await expect(add).toBeEnabled();
     await add.click();
-    await expect(page.getByText(`Saved ${searchOnly.name}.`)).toBeVisible();
+    await expect(toast(page, `Added ${searchOnly.name} to Backlog.`)).toBeVisible();
     expect(backlogged.entry(searchOnly.igdbId)?.status).toBe("backlog");
     const backlog = page.getByRole("region", { name: "Backlog", exact: true });
     await expect(backlog.getByRole("button", { name: `Rate ${searchOnly.name}` })).toBeVisible();
@@ -83,7 +94,7 @@ test("rating a discovery pick deals a new list and refits the taste evidence", a
   await pick.getByRole("button", { name: "Played it" }).click();
   const dialog = page.getByRole("dialog", { name: `Rate ${prism.name}` });
   await dialog.getByRole("button", { name: "Rate 10 out of 10" }).click();
-  await expect(dialog.getByText(`Saved ${prism.name}.`)).toBeVisible();
+  await expect(toast(page, `Rated ${prism.name} 10 and added it to Played.`)).toBeVisible();
   await dialog.getByRole("button", { name: "Close rating" }).click();
 
   const sequel = page.getByRole("article", { name: prismSequel.name, exact: true });
@@ -106,24 +117,25 @@ test("recalls a year batch and fast rates, passes, skips, wants and undoes cards
   await page.keyboard.press(".");
   await expect(page.getByRole("button", { name: "Rate 8.5 out of 10" })).toBeVisible();
   await page.keyboard.press("8");
-  await expect(page.getByText(`Saved ${rated.name}.`)).toBeVisible();
+  await expect(toast(page, `Rated ${rated.name} 8.5 and added it to Played.`)).toBeVisible();
   await expect(page.getByRole("heading", { name: passed.name, exact: true })).toBeVisible();
 
   await page.keyboard.press("n");
   await expect(page.getByRole("heading", { name: skipped.name, exact: true })).toBeVisible();
   await page.getByRole("button", { name: "Not for me" }).click();
-  await expect(page.getByText(`Saved ${skipped.name}.`)).toBeVisible();
+  await expect(toast(page, `Marked ${skipped.name} not for me.`)).toBeVisible();
   await expect(page.getByRole("heading", { name: wanted.name, exact: true })).toBeVisible();
   await page.getByRole("button", { name: "Want it" }).click();
-  await expect(page.getByText(`Saved ${wanted.name}.`)).toBeVisible();
+  await expect(toast(page, `Added ${wanted.name} to Wishlist.`)).toBeVisible();
   await expect(page.getByText("Batch complete.")).toBeVisible();
   expect(backlogged.entry(rated.igdbId)).toMatchObject({ status: "played", userRating: 8.5 });
   expect(backlogged.entry(passed.igdbId)).toBeUndefined();
   expect(backlogged.entry(skipped.igdbId)?.status).toBe("skipped");
   expect(backlogged.entry(wanted.igdbId)?.status).toBe("wishlist");
 
-  await page.getByRole("button", { name: "Undo", exact: true }).click();
-  await expect(page.getByText(`Undid the change to ${wanted.name}.`)).toBeVisible();
+  await undo(page, `Added ${wanted.name} to Wishlist.`);
+  await expect(toast(page, `Undone: ${wanted.name} is off your shelf again.`)).toBeVisible();
+  await expect(toast(page, `Undone: ${wanted.name} is off your shelf again.`).getByRole("button", { name: "Undo" })).toHaveCount(0);
   expect(backlogged.entry(wanted.igdbId)).toBeUndefined();
   await expect(page.getByRole("heading", { name: wanted.name, exact: true })).toBeVisible();
   await expect(page.getByRole("progressbar", { name: "Batch progress" })).toHaveAttribute("aria-valuenow", "3");
@@ -133,13 +145,13 @@ test("undoing a rating preserves a concurrent note edit from another client", as
   await page.goto("/shelf");
   const dialog = await openRating(page, favorite.name);
   await dialog.getByRole("button", { name: "Rate 7 out of 10" }).click();
-  await expect(dialog.getByText(`Saved ${favorite.name}.`)).toBeVisible();
+  await expect(toast(page, `Rated ${favorite.name} 7.`)).toBeVisible();
 
   const notes = "Note from the second client";
   const update = await request.post("/api/actions/library.update", { data: { igdbId: favorite.igdbId, notes } });
   await expect(update).toBeOK();
-  await dialog.getByRole("button", { name: "Undo", exact: true }).click();
-  await expect(dialog.getByText(`Undid the change to ${favorite.name}.`)).toBeVisible();
+  await undo(page, `Rated ${favorite.name} 7.`);
+  await expect(toast(page, `Undone: ${favorite.name} is back as it was.`)).toBeVisible();
   await expect(dialog.getByText("9/10")).toBeVisible();
   expect(backlogged.entry(favorite.igdbId)).toMatchObject({ userRating: 9, notes });
 });
@@ -157,11 +169,11 @@ test("undoing shelf removal restores the original ID, rating, notes and exact da
   const dialog = await openRating(page, favorite.name);
   await dialog.getByRole("link", { name: "Game details" }).click();
   await page.getByRole("button", { name: "Remove from shelf" }).click();
-  await expect(page.getByText(`Removed ${favorite.name}.`)).toBeVisible();
+  await expect(toast(page, `Removed ${favorite.name} from your shelf.`)).toBeVisible();
   expect(backlogged.entry(favorite.igdbId)).toBeUndefined();
 
-  await page.getByRole("button", { name: "Undo", exact: true }).click();
-  await expect(page.getByText(`Undid the change to ${favorite.name}.`)).toBeVisible();
+  await undo(page, `Removed ${favorite.name} from your shelf.`);
+  await expect(toast(page, `Undone: ${favorite.name} is back on your shelf.`)).toBeVisible();
   expect(backlogged.entry(favorite.igdbId)).toEqual(before);
   await expect(page.getByRole("button", { name: "Remove from shelf" })).toBeVisible();
   await page.getByRole("link", { name: "Shelf", exact: true }).click();
@@ -220,7 +232,7 @@ test("a cached related pick stays actionable during an outage and moves to the s
   await choices.getByRole("button", { name: "Want it" }).waitFor();
   backlogged.stopLookups();
   await choices.getByRole("button", { name: "Want it" }).click();
-  await expect(page.getByText(`Saved ${candidate.name}.`)).toBeVisible();
+  await expect(toast(page, `Added ${candidate.name} to Wishlist.`)).toBeVisible();
   await expect(choices).toHaveCount(0);
   await expect(savedLane.getByRole("link", { name: candidate.name })).toBeVisible();
   expect(backlogged.entry(candidate.igdbId)).toMatchObject({ status: "wishlist" });
@@ -265,12 +277,13 @@ test("edits notes and hours from the cover, then undoes just those fields", asyn
   await dialog.getByLabel("Notes", { exact: true }).fill("  second run: loved the speedruns");
   await dialog.getByLabel("Hours played").fill("12.75");
   await dialog.getByRole("button", { name: "Save details" }).click();
-  await expect(dialog.getByText(`Saved ${favorite.name}.`)).toBeVisible();
+  const saved = `Saved the note on ${favorite.name} and logged 12.75 hours on it.`;
+  await expect(toast(page, saved)).toBeVisible();
   expect(backlogged.entry(favorite.igdbId)).toMatchObject({
     userRating: 9, notes: "  second run: loved the speedruns", hoursPlayed: 12.75,
   });
-  await dialog.getByRole("button", { name: "Undo", exact: true }).click();
-  await expect(dialog.getByText(`Undid the change to ${favorite.name}.`)).toBeVisible();
+  await undo(page, saved);
+  await expect(toast(page, `Undone: ${favorite.name} is back as it was.`)).toBeVisible();
   expect(backlogged.entry(favorite.igdbId)).toMatchObject({
     userRating: 9, notes: "Original test note", hoursPlayed: null,
   });
