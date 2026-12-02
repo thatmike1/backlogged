@@ -23,6 +23,8 @@ export const NU = 1;
 export const OPEN = 0.05;
 /** strengths closer than this are a tie: well above what the solver leaves (its gradient stops under 1e-9) */
 export const TIE = 1e-7;
+/** a unanimous upset is asked again at full weight for this many votes, then fades */
+export const FIRM = 4;
 /** a game shown in one of the last RECENT questions is offered less, so one game cannot fill a session */
 export const RECENT = 6;
 /** after "about equal", a pair counts as settled while its fitted gap stays under this: wider than his half-point steps */
@@ -161,11 +163,13 @@ function largest(values: Float64Array): number {
 }
 
 /**
- * +1 when game a stands above game b, -1 below, 0 only for the same rating at a tie; standings and rematches both
- * use it. strengths are snapped to a TIE grid first, so ties form fixed groups and the order is transitive.
+ * +1 when game a stands above game b, -1 below; the standings sort and the rematch test both use it, so they always
+ * agree. strengths are snapped to a TIE grid first, so ties form fixed groups and the order is transitive; a tie goes
+ * to the higher rating, then the lower id.
  */
-function order(a: { strength: number; rating: number }, b: { strength: number; rating: number }): number {
-  return Math.sign(Math.round(a.strength / TIE) - Math.round(b.strength / TIE)) || Math.sign(a.rating - b.rating);
+function order(a: { id: number; strength: number; rating: number }, b: { id: number; strength: number; rating: number }): number {
+  return Math.sign(Math.round(a.strength / TIE) - Math.round(b.strength / TIE)) || Math.sign(a.rating - b.rating)
+    || Math.sign(b.id - a.id);
 }
 
 export function standings(games: readonly Rated[], votes: readonly Vote[]): Standing[] {
@@ -181,7 +185,7 @@ export function standings(games: readonly Rated[], votes: readonly Vote[]): Stan
   }
   return games.map(({ id, rating }, i) => ({
     id, rating, strength: mean[i]!, sd: Math.sqrt(covariance[i * n + i]!), votes: counts.get(id) ?? 0,
-  })).sort((a, b) => order(b, a) || a.id - b.id);
+  })).sort((a, b) => order(b, a));
 }
 
 /** the score shown on the 1-10 scale, to one decimal */
@@ -197,7 +201,7 @@ export const calibrated = (strength: number) => Math.round(Math.min(10, Math.max
  * other votes have pulled the two apart; then it comes back as a rematch.
  * recent exposure orders the open pairs but does not decide which are open. never offered: a
  * skipped pair; a pair answered "about equal" whose fitted gap is still under LEVEL; any pair scoring under OPEN.
- * `avoid`, the pair just answered (by default the latest pair in `history`), is offered only when nothing else is
+ * `avoid`, the pair just answered (by default the latest answered pair in `history`), is offered only when nothing else is
  * open. null means nothing is worth asking. left and right are shuffled.
  */
 export function nextPair(
@@ -233,8 +237,9 @@ export function nextPair(
     recent.set(left, (recent.get(left) ?? 0) + 1);
     recent.set(right, (recent.get(right) ?? 0) + 1);
   }
-  // without an explicit avoid, the latest pair in the history is the one just answered
-  const last = avoid ?? (history.length ? [history.at(-1)!.left, history.at(-1)!.right] : undefined);
+  // without an explicit avoid, the latest answered pair is the one to keep from coming straight back
+  const answered = [...history].reverse().find(({ outcome }) => outcome !== "skip");
+  const last = avoid ?? (answered ? [answered.left, answered.right] : undefined);
   const avoided = last && key(last[0], last[1]);
   let best: { pair: [number, number]; value: number; rank: number } | undefined;
   for (let i = 0; i < n; i += 1) {
@@ -251,12 +256,16 @@ export function nextPair(
       const wrongOrder = normalCdf(-Math.abs(gap) / Math.sqrt(Math.max(variance, 1e-12)));
       // net counts wins for the smaller id; turn it into wins for game i
       const net = past ? (ids[i]! < ids[j]! ? past.net : -past.net) : 0;
-      const standing = (k: number) => ({ strength: mean[k]!, rating: ratings[k]! });
+      const standing = (k: number) => ({ id: ids[k]!, strength: mean[k]!, rating: ratings[k]! });
       const upset = net !== 0 && !past!.level && Math.sign(net) !== order(standing(i), standing(j));
       const rematch = upset || reopened;
-      // a rematch is discounted only by the votes that cancelled out: a unanimous upset keeps full weight, a pair
-      // that went back and forth fades like any pair asked that often
-      const repeats = reopened ? 0 : upset ? past!.decided - Math.abs(net) : (past?.answers ?? 0);
+      // a rematch is discounted by the votes that cancelled out, so a pair that went back and forth fades; a unanimous
+      // upset keeps full weight for its first FIRM votes, enough to flip a point's gap, then fades too, so a loop of
+      // three games (A over B over C over A) runs out instead of being asked forever. a reopened "about equal" pair
+      // is asked once at full weight, then fades by its later answers
+      const repeats = reopened ? past!.answers - 1
+        : upset ? past!.decided - Math.abs(net) + Math.max(0, Math.abs(net) - FIRM)
+        : (past?.answers ?? 0);
       const open = wrongOrder / (1 + 2 * repeats);
       if (open < OPEN) continue;
       // recent exposure only ranks the open pairs; it never closes the session

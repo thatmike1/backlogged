@@ -295,6 +295,34 @@ test("tied standings form fixed groups, whatever order the games come in", () =>
   assert.equal(new Set(orders).size, 1, orders.join(" | "));
 });
 
+test("a loop of three games runs out instead of being asked forever", () => {
+  // A over B, B over C, C over A, every time: each pair stays an upset against the standings
+  const games: Rated[] = [{ id: 1, rating: 10 }, { id: 2, rating: 10 }, { id: 3, rating: 10 },
+    ...Array.from({ length: 8 }, (_, i) => ({ id: 10 + i, rating: 5 }))];
+  const prefers = new Map([["1:2", 1], ["2:3", 2], ["1:3", 3]]);
+  const history: Vote[] = [];
+  let loop = 0;
+  for (let asked = 0; asked < 200; asked += 1) {
+    const pair = nextPair(fit(games, history), history, () => 0.5);
+    if (!pair) break;
+    const winner = prefers.get(key(pair)!);
+    if (winner) loop += 1;
+    history.push(winner ? { left: winner, right: pair[0] === winner ? pair[1] : pair[0], outcome: "left" } : { left: pair[0], right: pair[1], outcome: "equal" });
+  }
+  assert.ok(loop < 40, `the loop was asked ${loop} times`);
+});
+
+test("at an exact tie between same-rated games, a vote that agrees with the shown order is no rematch", () => {
+  // three 10s, each beating the next once: all level, shown 1, 2, 3 by id
+  const games: Rated[] = [{ id: 1, rating: 10 }, { id: 2, rating: 10 }, { id: 3, rating: 10 },
+    ...Array.from({ length: 12 }, (_, i) => ({ id: 10 + i, rating: 5 }))];
+  const filler = Array.from({ length: 6 }, (_, i): Vote => ({ left: 10 + 2 * i, right: 11 + 2 * i, outcome: "equal" }));
+  const history: Vote[] = [win(1, 2), win(2, 3), win(3, 1), ...filler];
+  assert.deepEqual(standings(games, history).slice(0, 3).map(({ id }) => id), [1, 2, 3]);
+  // 3 beat 1 but stands below it: only that pair is a rematch
+  assert.equal(key(nextPair(fit(games, history), history, () => 0.5)), "1:3");
+});
+
 test("a skipped question does not use up the turn for pairs rated apart", () => {
   const games: Rated[] = [{ id: 1, rating: 9 }, { id: 2, rating: 9 }, { id: 3, rating: 9 }, { id: 4, rating: 8.5 }, { id: 5, rating: 8.5 }];
   const history: Asked[] = [{ left: 1, right: 2, outcome: "left" }, { left: 3, right: 4, outcome: "skip" }];
