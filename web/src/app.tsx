@@ -51,9 +51,9 @@ function AppShell() {
     ) : <Routes>
       <Route path="/" element={<Discover onRate={onRate} />} />
       <Route path="/discover" element={<Navigate to="/" replace />} />
-      <Route path="/shelf" element={<Shelf onRate={onRate} />} />
+      <Route path="/shelf" element={<Shelf />} />
       <Route path="/game/:igdbId" element={<GamePage onRate={onRate} />} />
-      <Route path="/recall" element={<Recall onRate={onRate} />} />
+      <Route path="/recall" element={<Recall />} />
       <Route path="/compare" element={<Compare />} />
       {ratingDemoRoute}
       <Route path="*" element={<NotFound />} />
