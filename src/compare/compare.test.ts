@@ -270,6 +270,31 @@ test("a pair that went back and forth fades as a rematch; an exact tie against t
   assert.equal(key(nextPair(fit(low, upsets), upsets, () => 0.5)), "1:2");
 });
 
+test("a pair called about equal comes back once other votes pull it apart", () => {
+  const games: Rated[] = [{ id: 1, rating: 8 }, { id: 2, rating: 8.5 }, { id: 3, rating: 9 }];
+  const history: Vote[] = [{ left: 1, right: 2, outcome: "equal" }, win(2, 3), win(2, 3), win(2, 3)];
+  const model = fit(games, history);
+  assert.ok(model.mean[1]! - model.mean[0]! > Math.max(LEVEL, 0.5));
+  // with the fresher 8 vs 9 skipped, the reopened pair is what is left
+  const asked: Asked[] = [...history, { left: 1, right: 3, outcome: "skip" }];
+  assert.equal(key(nextPair(model, asked, () => 0.5)), "1:2");
+});
+
+test("a short session ends only when nothing is open, not because a game was just shown", () => {
+  // "about equal" on the first pair; 9 vs 10 is still open even though the 9 was just on screen
+  const games: Rated[] = [{ id: 1, rating: 8.5 }, { id: 2, rating: 9 }, { id: 3, rating: 10 }];
+  const history: Vote[] = [{ left: 1, right: 2, outcome: "equal" }];
+  assert.equal(key(nextPair(fit(games, history), history, () => 0.5)), "2:3");
+});
+
+test("tied standings form fixed groups, whatever order the games come in", () => {
+  const games: Rated[] = [{ id: 1, rating: 9.24999991 }, { id: 2, rating: 9 }, { id: 3, rating: 8.75000009 }];
+  const votes = [win(3, 1), win(3, 1)];
+  const orders = [[0, 1, 2], [2, 1, 0], [1, 0, 2], [1, 2, 0], [0, 2, 1], [2, 0, 1]].map((perm) =>
+    standings(perm.map((k) => games[k]!), votes).map(({ id }) => id).join(","));
+  assert.equal(new Set(orders).size, 1, orders.join(" | "));
+});
+
 test("a skipped question does not use up the turn for pairs rated apart", () => {
   const games: Rated[] = [{ id: 1, rating: 9 }, { id: 2, rating: 9 }, { id: 3, rating: 9 }, { id: 4, rating: 8.5 }, { id: 5, rating: 8.5 }];
   const history: Asked[] = [{ left: 1, right: 2, outcome: "left" }, { left: 3, right: 4, outcome: "skip" }];

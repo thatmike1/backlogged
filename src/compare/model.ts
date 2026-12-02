@@ -160,9 +160,12 @@ function largest(values: Float64Array): number {
   return top;
 }
 
-/** +1 when game a stands above game b, -1 below, 0 only for the same rating at a tie; standings and rematches agree */
-function order(strengthGap: number, ratingGap: number): number {
-  return Math.abs(strengthGap) > TIE ? Math.sign(strengthGap) : Math.sign(ratingGap);
+/**
+ * +1 when game a stands above game b, -1 below, 0 only for the same rating at a tie; standings and rematches both
+ * use it. strengths are snapped to a TIE grid first, so ties form fixed groups and the order is transitive.
+ */
+function order(a: { strength: number; rating: number }, b: { strength: number; rating: number }): number {
+  return Math.sign(Math.round(a.strength / TIE) - Math.round(b.strength / TIE)) || Math.sign(a.rating - b.rating);
 }
 
 export function standings(games: readonly Rated[], votes: readonly Vote[]): Standing[] {
@@ -178,7 +181,7 @@ export function standings(games: readonly Rated[], votes: readonly Vote[]): Stan
   }
   return games.map(({ id, rating }, i) => ({
     id, rating, strength: mean[i]!, sd: Math.sqrt(covariance[i * n + i]!), votes: counts.get(id) ?? 0,
-  })).sort((a, b) => order(b.strength - a.strength, b.rating - a.rating) || a.id - b.id);
+  })).sort((a, b) => order(b, a) || a.id - b.id);
 }
 
 /** the score shown on the 1-10 scale, to one decimal */
@@ -189,7 +192,10 @@ export const calibrated = (strength: number) => Math.round(Math.min(10, Math.max
  * divided by 1 + 2k for a pair already answered k times, and by 1 + the times either game was shown in the last
  * RECENT questions. on his shelf most pairs share a rating and score exactly 0.5, so every other answered question
  * prefers pairs rated apart, or a rematch: a pair whose net decided votes disagree with the standings order and
- * whose latest answer was not "about equal"; a rematch is discounted only by the votes that cancelled out. never offered: a
+ * whose latest answer was not "about equal"; a rematch is discounted only by the votes that cancelled out. a pair
+ * answered "about equal" is skipped unless its fitted gap is past LEVEL and wider than the ratings' own gap, when
+ * other votes have pulled the two apart; then it comes back as a rematch.
+ * recent exposure orders the open pairs but does not decide which are open. never offered: a
  * skipped pair; a pair answered "about equal" whose fitted gap is still under LEVEL; any pair scoring under OPEN.
  * `avoid`, the pair just answered (by default the latest pair in `history`), is offered only when nothing else is
  * open. null means nothing is worth asking. left and right are shuffled.
@@ -237,17 +243,24 @@ export function nextPair(
       const past = seen.get(pair);
       const gap = mean[i]! - mean[j]!;
       if (past?.skipped || (past?.level && Math.abs(gap) < LEVEL)) continue;
+      // he called them about equal, and other votes have since pulled them further apart than even their ratings
+      // put them: ask again, at full weight. a gap his ratings already explain is not a reason to ask again
+      const reopened = !!past?.level && Math.abs(gap) > Math.abs(ratings[i]! - ratings[j]!);
+      if (past?.level && !reopened) continue;
       const variance = covariance[i * n + i]! + covariance[j * n + j]! - 2 * covariance[i * n + j]!;
       const wrongOrder = normalCdf(-Math.abs(gap) / Math.sqrt(Math.max(variance, 1e-12)));
       // net counts wins for the smaller id; turn it into wins for game i
       const net = past ? (ids[i]! < ids[j]! ? past.net : -past.net) : 0;
-      const rematch = net !== 0 && !past!.level && Math.sign(net) !== order(gap, ratings[i]! - ratings[j]!);
+      const standing = (k: number) => ({ strength: mean[k]!, rating: ratings[k]! });
+      const upset = net !== 0 && !past!.level && Math.sign(net) !== order(standing(i), standing(j));
+      const rematch = upset || reopened;
       // a rematch is discounted only by the votes that cancelled out: a unanimous upset keeps full weight, a pair
       // that went back and forth fades like any pair asked that often
-      const repeats = rematch ? past!.decided - Math.abs(net) : (past?.answers ?? 0);
-      const exposure = 1 + (recent.get(ids[i]!) ?? 0) + (recent.get(ids[j]!) ?? 0);
-      const value = wrongOrder / (1 + 2 * repeats) / exposure;
-      if (value < OPEN) continue;
+      const repeats = reopened ? 0 : upset ? past!.decided - Math.abs(net) : (past?.answers ?? 0);
+      const open = wrongOrder / (1 + 2 * repeats);
+      if (open < OPEN) continue;
+      // recent exposure only ranks the open pairs; it never closes the session
+      const value = open / (1 + (recent.get(ids[i]!) ?? 0) + (recent.get(ids[j]!) ?? 0));
       // rank: 0 = the slot this turn is for, 1 = anything else, 2 = the pair just answered
       const slot = !crossTurn || rematch || ratings[i] !== ratings[j] ? 0 : 1;
       const rank = pair === avoided ? 2 : slot;
