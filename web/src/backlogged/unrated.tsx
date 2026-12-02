@@ -1,167 +1,107 @@
-import { useEffect, useRef, useState } from 'react';
-import { action, errorMessage, playedStatuses, releaseYear, statusLabel, type Entry, type LibraryFields, type Status } from './api';
-import { CoverArt } from './cover';
-import { ignoreShortcut } from './keys';
+// Recall's unrated queue: shelf games without a score, played ones first. It feeds the same deck
+// as the Discover queue (recall-deck.tsx); "Later" keeps a game out of it for a week.
+import { useMemo, useState } from 'react';
+import { useQuery } from '@tanstack/react-query';
+import { errorMessage, playedStatuses, releaseYear, statusAction, statusLabel, tierFor, type Entry } from './api';
 import { laterIds, putOff } from './later';
 import { useLibrary } from './library';
-import type { UnratedQueue as Queue } from './queries';
-import { RecallHeader, scores, TierPreview, type RecallProps } from './recall';
+import { firstUnratedExcludes, unratedQuery } from './queries';
+import { Deck, type DeckCard, type DeckState, type LogLine, type QuickAnswer } from './recall-deck';
+import type { RatingChanges } from './rating-panel';
 
-// played statuses mean a rating makes sense; the rest leave the queue without one
-const statusChoices = [
-  { status: 'played', key: 'p', label: 'Played' },
-  { status: 'playing', key: 'g', label: 'Playing' },
-  { status: 'dropped', key: 'd', label: 'Dropped' },
-  { status: 'backlog', key: 'b', label: 'Not played yet' },
-  { status: 'skipped', key: 'x', label: 'Never for me' },
-] satisfies { status: Status; key: string; label: string }[];
+type PutOff = 'later' | 'unplayed';
 
-export function UnratedDeck({ onRate }: RecallProps) {
-  const { entries, byId, pending, change: onChange } = useLibrary();
-  const [queue, setQueue] = useState<Queue>();
-  const [failure, setFailure] = useState<string>();
-  const [later, setLater] = useState(laterIds);
-  // games settled as unplayed this visit; they still match the server's backlog filter
-  const [settled, setSettled] = useState<ReadonlySet<number>>(() => new Set());
-  const [halfFor, setHalfFor] = useState<number>();
-  const [saveError, setSaveError] = useState<string>();
-  const touched = useRef(new Set<number>());
+export function UnratedDeck() {
+  const { entries, byId, pending, change } = useLibrary();
+  // the same exclusions the idle prefetch used, so the first visit paints from the cache
+  const [excludes] = useState(firstUnratedExcludes);
+  const query = useQuery({ ...unratedQuery(excludes), refetchOnMount: false, refetchOnReconnect: false });
+  const queue = query.data;
+  const [later] = useState(laterIds);
+  const [putOffs, setPutOffs] = useState<ReadonlyMap<number, PutOff>>(() => new Map());
+  // games answered this visit, in order; they leave the queue even when the save left them unrated
+  const [order, setOrder] = useState<number[]>([]);
 
-  useEffect(() => {
-    const controller = new AbortController();
-    void action<Queue>('recall.unrated', { limit: 60, excludeIds: [...later].slice(-500) }, controller.signal)
-      .then(setQueue).catch(error => { if (!controller.signal.aborted) setFailure(errorMessage(error)); });
-    return () => controller.abort();
-    // the queue is a snapshot per visit; later only grows while it is open
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  const answer = (id: number) => setOrder(previous => [...previous.filter(item => item !== id), id]);
+  const unanswer = (id: number) => setOrder(previous => previous.filter(item => item !== id));
+  const answeredIds = new Set(order);
 
   const live = (queue?.entries ?? []).flatMap(queued => {
     const entry = byId.get(queued.game.igdbId);
-    return entry ? [{ ...entry, ask: playedStatuses.includes(entry.status) ? 'rate' as const : 'clarify' as const }] : [];
+    return entry ? [entry] : [];
   });
-  const open = live.filter(entry => entry.userRating === null && !later.has(entry.game.igdbId) && !settled.has(entry.game.igdbId)
-    && (playedStatuses.includes(entry.status) || entry.status === 'backlog'));
-  const active = open[0];
-  const activeId = active?.game.igdbId;
-  const half = activeId !== undefined && halfFor === activeId;
-  const locked = activeId !== undefined && pending.has(activeId);
-  const done = live.filter(entry => touched.current.has(entry.game.igdbId) && !open.includes(entry));
+  const isOpen = (entry: Entry) => entry.userRating === null && !later.has(entry.game.igdbId) && !answeredIds.has(entry.game.igdbId)
+    && (playedStatuses.includes(entry.status) || entry.status === 'backlog');
+  const open = live.filter(isOpen);
+  const total = queue?.entries.length ?? 0;
+  const done = live.filter(entry => !isOpen(entry));
 
-  async function change(entry: Entry, fields: Partial<LibraryFields>) {
-    if (pending.has(entry.game.igdbId)) return false;
-    touched.current.add(entry.game.igdbId);
-    setHalfFor(undefined);
-    setSaveError(undefined);
-    try {
-      return await onChange(entry.game, fields);
-    } catch (error) {
-      setSaveError(errorMessage(error));
-      return false;
-    }
+  const lineFor = (entry: Entry): LogLine => {
+    const put = putOffs.get(entry.game.igdbId);
+    if (entry.userRating !== null) return { game: entry.game, label: String(entry.userRating), tone: tierFor(entry.userRating).key };
+    if (put) return { game: entry.game, label: put === 'later' ? 'Later' : 'Not played yet', tone: 'passed' };
+    return { game: entry.game, label: statusLabel[entry.status], tone: entry.status };
+  };
+  const log = order.flatMap(id => {
+    const entry = byId.get(id);
+    return entry ? [lineFor(entry)] : [];
+  }).reverse();
+  const landedKey = order.filter(id => byId.get(id)?.userRating != null).join(',');
+  const landed = useMemo(() => new Set(landedKey ? landedKey.split(',').map(Number) : []), [landedKey]);
+
+  async function save(card: DeckCard, changes: RatingChanges) {
+    const id = card.game.igdbId;
+    if (pending.has(id)) return false;
+    answer(id);
+    const saved = await change(card.game, changes);
+    if (!saved) unanswer(id);
+    return saved;
   }
 
-  function rate(entry: Entry, userRating: number) {
-    // a rating means he played it: a backlog game becomes played, a playing or dropped one keeps its status
-    void change(entry, playedStatuses.includes(entry.status) ? { userRating } : { userRating, status: 'played' });
+  function putAway(card: DeckCard, why: PutOff) {
+    const id = card.game.igdbId;
+    putOff(id);
+    setPutOffs(previous => new Map(previous).set(id, why));
+    answer(id);
   }
 
-  async function setStatus(entry: Entry, status: Status) {
-    if (status === entry.status && !playedStatuses.includes(status)) {
-      setSettled(previous => new Set(previous).add(entry.game.igdbId));
-      touched.current.add(entry.game.igdbId);
-      return;
-    }
-    const saved = await change(entry, { status });
-    if (saved && !playedStatuses.includes(status)) setSettled(previous => new Set(previous).add(entry.game.igdbId));
-  }
+  const cards: DeckCard[] = open.map(entry => ({
+    game: entry.game,
+    entry,
+    meta: [releaseYear(entry.game.releaseDate), entry.game.genres.slice(0, 2).join(', ')].filter(Boolean).join(' · '),
+    status: <>On your shelf as <b>{statusLabel[entry.status]}</b>{entry.hoursPlayed ? `, ${entry.hoursPlayed} h` : ''}. {playedStatuses.includes(entry.status) ? 'How was it?' : 'Did you play it?'}</>,
+  }));
 
-  function deferActive(entry: Entry) {
-    putOff(entry.game.igdbId);
-    touched.current.add(entry.game.igdbId);
-    setLater(previous => new Set(previous).add(entry.game.igdbId));
-    setHalfFor(undefined);
-  }
+  const answers = (card: DeckCard): QuickAnswer[] => card.entry?.status === 'backlog' ? [
+    { key: 'n', label: 'Haven’t played', run: () => putAway(card, 'unplayed') },
+    { key: 'x', label: statusAction.skipped ?? statusLabel.skipped, run: api => void api.save({ status: 'skipped' }) },
+    { key: 'l', label: 'Later', run: () => putAway(card, 'later') },
+  ] : [
+    { key: 'l', label: 'Later', run: () => putAway(card, 'later') },
+  ];
 
-  useEffect(() => {
-    if (!active || locked) return;
-    const entry = active;
-    function onKey(event: KeyboardEvent) {
-      if (ignoreShortcut(event)) return;
-      const key = event.key.toLowerCase();
-      const choice = statusChoices.find(item => item.key === key);
-      if (/^[0-9]$/.test(key)) {
-        const value = Number(key) || 10;
-        rate(entry, value + (half && value < 10 ? 0.5 : 0));
-      } else if (choice) void setStatus(entry, choice.status);
-      else if (key === 'l') deferActive(entry);
-      else if (key === '.') setHalfFor(half ? undefined : entry.game.igdbId);
-      else return;
-      event.preventDefault();
-    }
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  });
+  const state: DeckState = !queue
+    ? (query.isError ? { kind: 'failed', message: errorMessage(query.error), retry: () => void query.refetch() } : { kind: 'waiting' })
+    : total === 0 ? { kind: 'empty', children: <p>Every played game on your shelf has a score.</p> } : { kind: 'ready' };
 
-  const total = (queue?.entries.length ?? 0);
-  return (
-    <main className="recall" id="main-content">
-      <section className="recall-deck" aria-labelledby="recall-title">
-        <RecallHeader queue="unrated">Games on your shelf without a score. Played ones first: rate them, or say what really happened. Games you haven’t played never need a rating.</RecallHeader>
-        {!queue ? (failure ? <div className="recall-state"><p role="alert">{failure}</p></div> : <p className="recall-state" role="status">Reading your shelf…</p>) : total === 0 ? (
-          <p className="recall-state" role="status">Every played game on your shelf has a score.</p>
-        ) : <>
-          <div className="recall-progress">
-            <span>{active ? <><b>{total - open.length + 1}</b> of <b>{total}</b></> : <><b>{total}</b> done</>}</span>
-            <div className="recall-progress-bar" role="progressbar" aria-label="Queue progress" aria-valuenow={total - open.length} aria-valuemax={total}>
-              <span style={{ width: `${100 * (total - open.length) / total}%` }} />
-            </div>
-            <span>{queue.rate} to rate, {queue.clarify} to check</span>
-          </div>
-          {active ? <>
-            <article className="recall-card" aria-labelledby="recall-game-title">
-              <div className="recall-stack" aria-hidden="true">
-                {open.slice(1, 3).reverse().map(queued => <span className="recall-stack-back" key={queued.game.igdbId}><CoverArt game={queued.game} /></span>)}
-                <span className="recall-stack-front"><CoverArt game={active.game} /></span>
-              </div>
-              <div>
-                <h2 id="recall-game-title" aria-live="polite">{active.game.name}</h2>
-                <p className="recall-game-meta">{[releaseYear(active.game.releaseDate), active.game.genres.slice(0, 2).join(', ')].filter(Boolean).join(' · ')}</p>
-                <p className="recall-status">On your shelf as <b>{statusLabel[active.status]}</b>{active.hoursPlayed ? `, ${active.hoursPlayed} h` : ''}</p>
-                {active.notes && <p className="recall-context">{active.notes}</p>}
-                <p className="recall-ask">{active.ask === 'rate' ? 'How was it?' : 'Did you play it?'}</p>
-              </div>
-            </article>
-            <div className="recall-controls">
-              <div className="recall-scores" role="group" aria-label={`Rate ${active.game.name}`}>
-                {scores.map(score => {
-                  const value = half && score < 10 ? score + 0.5 : score;
-                  const key = score === 10 ? '0' : String(score);
-                  return <button key={score} className="press-button recall-score" type="button" disabled={locked} aria-label={`Rate ${value} out of 10`} aria-keyshortcuts={key} onClick={() => rate(active, value)}>
-                    <kbd aria-hidden="true">{key}</kbd>{value}
-                  </button>;
-                })}
-              </div>
-              <div className="recall-actions" role="group" aria-label="Play status">
-                {statusChoices.map(choice => <button key={choice.status} className="press-button" type="button" disabled={locked} aria-pressed={active.status === choice.status} aria-keyshortcuts={choice.key.toUpperCase()} onClick={() => void setStatus(active, choice.status)}>
-                  {choice.label} <kbd aria-hidden="true">{choice.key.toUpperCase()}</kbd>
-                </button>)}
-              </div>
-              <div className="recall-actions">
-                <button className="press-button recall-half" type="button" disabled={locked} aria-label="Add a half point to the next rating" aria-keyshortcuts="." aria-pressed={half} onClick={() => setHalfFor(half ? undefined : activeId)}>+½ <kbd aria-hidden="true">.</kbd></button>
-                <button className="press-button" type="button" disabled={locked} aria-keyshortcuts="L" onClick={() => deferActive(active)}>Later <kbd aria-hidden="true">L</kbd></button>
-              </div>
-              {saveError && <p role="alert">{saveError}</p>}
-            </div>
-          </> : <div className="recall-state"><p role="status">Queue done. Games you put off come back in a week.</p></div>}
-          {done.length > 0 && <section className="recall-log" aria-labelledby="recall-log-title">
-            <h2 id="recall-log-title">This visit so far</h2>
-            <ul>{done.map(entry => <li key={entry.game.igdbId}><CoverArt game={entry.game} /><span>{entry.game.name}</span>
-              <b>{entry.userRating ?? (later.has(entry.game.igdbId) ? 'Later' : statusLabel[entry.status])}</b></li>)}</ul>
-          </section>}
-        </>}
-      </section>
-      <TierPreview entries={entries} batchIds={new Set(done.map(entry => entry.game.igdbId))} onRate={onRate} />
-    </main>
-  );
+  return <Deck
+    queue="unrated"
+    intro="Games on your shelf without a score. Played ones first: rate them, or say what really happened. Games you haven’t played never need a rating."
+    state={state}
+    cards={cards}
+    progress={{
+      label: 'Queue progress',
+      done: done.length,
+      total,
+      segments: done.map(entry => ({ id: entry.game.igdbId, tone: lineFor(entry).tone })),
+      summary: queue ? `${queue.rate} to rate, ${queue.clarify} to check` : '',
+    }}
+    finished={<p>Queue done. Games you put off come back in a week.</p>}
+    answers={answers}
+    save={save}
+    ratingMeansPlayed={card => card.entry !== undefined && !playedStatuses.includes(card.entry.status)}
+    log={log}
+    entries={entries}
+    landed={landed}
+  />;
 }

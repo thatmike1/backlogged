@@ -1,7 +1,9 @@
+/* Recall: the deck on the left (card, inline rating panel, log), where they land on the right */
+
 .recall {
   --recall-gutter: clamp(16px, 1.65vw, 42px);
   display: grid;
-  grid-template-columns: minmax(0, 40%) minmax(0, 1fr);
+  grid-template-columns: minmax(min(100%, 860px), 46%) minmax(0, 1fr);
   min-height: calc(100dvh - 74px);
 }
 
@@ -9,7 +11,7 @@
   display: flex;
   flex-direction: column;
   align-items: flex-start;
-  gap: 18px;
+  gap: 16px;
   min-width: 0;
   padding: 26px var(--recall-gutter) 40px;
   border-right: 2px solid var(--ink);
@@ -17,7 +19,11 @@
 }
 
 .recall-deck h1 { font-size: clamp(2.1rem, 2.75vw, 3.65rem); }
-.recall-deck header p { max-width: 59ch; color: var(--muted); line-height: 1.45; }
+.recall-deck header p { max-width: 64ch; color: var(--muted); line-height: 1.45; }
+
+/* ---------- batch choices ---------- */
+
+.recall-batch { display: grid; gap: 10px; }
 .recall-batches, .recall-batch-form { display: flex; flex-wrap: wrap; align-items: end; gap: 8px; }
 .recall-batch-choice {
   min-height: 30px;
@@ -27,18 +33,27 @@
   background: white;
   font-size: .86rem;
   font-weight: 700;
+  transition: background-color var(--duration-hover) ease, color var(--duration-hover) ease, transform var(--duration-hover) var(--ease-out);
 }
-.recall-batch-choice:hover:not(:disabled) { background: var(--lilac); }
+@media (hover: hover) and (pointer: fine) {
+  .recall-batch-choice:hover:not(:disabled) { background: var(--lilac); }
+}
+.recall-batch-choice:active:not(:disabled) { transform: scale(.97); transition-duration: var(--duration-press); }
 .recall-batch-choice[aria-pressed='true'] { transform: rotate(-1deg); color: white; background: var(--ink); }
-.recall-batch-choice[aria-pressed='true']:hover { background: var(--ink); }
+@media (hover: hover) and (pointer: fine) {
+  .recall-batch-choice[aria-pressed='true']:hover { background: var(--ink); }
+}
+.recall-batch-choice:disabled { opacity: .55; }
 .recall-batch-form label { display: grid; gap: 4px; min-width: 0; font-size: .85rem; font-weight: 700; }
 .recall-batch-form input { width: min(100%, 14rem); min-height: 36px; border: 2px solid var(--ink); border-radius: 6px; padding: 4px 8px; background: white; font-size: 1rem; }
 .recall-batch-form input[type='number'] { width: 7rem; }
-.recall-state { display: grid; justify-items: start; gap: 12px; color: var(--muted); }
-.recall-catalog-message { font-size: .88rem; color: var(--muted); }
 
-.recall-progress { display: flex; align-items: center; gap: 12px; width: 100%; font-size: .94rem; font-weight: 700; }
-.recall-progress b { font: 700 1.34rem/1 var(--display); }
+/* ---------- progress ---------- */
+
+.recall-progress { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 1.5rem; font-size: .94rem; font-weight: 700; }
+.recall-progress b { font: 700 1.34rem/1 var(--display); font-variant-numeric: tabular-nums; }
+.recall-progress-count { min-width: 4.5em; white-space: nowrap; }
+.recall-progress-summary { white-space: nowrap; }
 .recall-progress-bar {
   display: flex;
   flex: 1;
@@ -49,47 +64,105 @@
   border-radius: 999px;
   background: var(--paper);
 }
-.recall-progress-bar span { background: var(--muted); }
+.recall-progress-bar span { flex: 0 0 auto; background: var(--muted); }
 .recall-progress-bar .recall-progress-ten { background: #d33f2a; }
 .recall-progress-bar .recall-progress-nine { background: #ba7906; }
 .recall-progress-bar .recall-progress-eight { background: #208552; }
 .recall-progress-bar .recall-progress-seven { background: #286bbe; }
 .recall-progress-bar .recall-progress-six { background: #7548c8; }
+.recall-progress-bar .recall-progress-low { background: #7b6f8c; }
+.recall-progress-bar :is(.recall-progress-passed, .recall-progress-backlog) { background: #c9c0d6; }
+.recall-progress-bar .recall-progress-wishlist { background: #a98ad8; }
+.recall-progress-bar .recall-progress-skipped { background: #9a8f88; }
+/* a quiet line that always holds its height, so a batch note never moves the card */
+.recall-note { width: 100%; min-height: 1.3em; margin-top: -8px; color: var(--muted); font-size: .88rem; line-height: 1.3; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 
-.recall-card { display: grid; grid-template-columns: minmax(0, 46%) minmax(0, 1fr); align-items: start; gap: clamp(14px, 2.45vw, 54px); width: 100%; }
-.recall-card h2 { font: 700 clamp(1.45rem, 2vw, 2.5rem)/1.07 var(--display); letter-spacing: -.025em; overflow-wrap: anywhere; }
-.recall-game-meta { margin-block: 6px 12px; color: var(--muted); line-height: 1.28; overflow-wrap: anywhere; }
-.recall-ask { font-size: 1.02rem; font-weight: 800; }
-.recall-stack { position: relative; width: min(100%, 330px); aspect-ratio: 3 / 4; margin: 4px 0 6px; }
-.recall-stack > span { position: absolute; inset: 0; }
-.recall-stack .cover-art { height: 100%; border-radius: 10px; }
-.recall-stack-back { transform: translateX(6%) rotate(5deg); filter: saturate(.58) brightness(.94); }
-.recall-stack-back:nth-last-child(2) { transform: translateX(3%) rotate(2deg); filter: saturate(.8); }
-.recall-stack-front .cover-art { box-shadow: 6px 6px 0 var(--ink); }
+/* ---------- the card and the panel ---------- */
 
-.recall-controls { display: grid; gap: 14px; align-self: stretch; }
-.recall-scores { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 8px; width: min(100%, 420px); }
-.recall-scores .recall-score {
-  position: relative;
-  min-height: 58px;
-  padding: 8px 0 3px;
-  border-radius: 10px;
-  font: 700 clamp(1.1rem, 1.65vw, 1.66rem)/1 var(--display);
+.recall-play {
+  display: grid;
+  grid-template-columns: clamp(170px, 27%, 300px) minmax(0, 1fr);
+  align-items: start;
+  gap: clamp(18px, 2vw, 40px);
+  width: 100%;
 }
-.recall-score kbd { position: absolute; top: 4px; left: 5px; }
-.recall-controls kbd { color: var(--muted); font: 700 .65rem/1 'Bricolage Grotesque', system-ui, sans-serif; }
-.recall-actions { display: flex; flex-wrap: wrap; gap: 8px 10px; }
-.recall-actions .press-button { gap: 6px; min-height: 40px; }
-.recall-actions .recall-half[aria-pressed='true'] { background: var(--ink); color: white; }
-.recall-actions .recall-half[aria-pressed='true'] kbd { color: var(--lilac); }
-.recall-shortcuts { min-height: 34px; padding-inline: 5px; color: var(--muted); font-size: .82rem; }
-.recall-shortcuts[aria-pressed='false'] { text-decoration-style: dashed; }
+.recall-card { display: grid; gap: 14px; min-width: 0; }
+/* the words under the cover have a fixed height, so a long title or note never moves the panel or the log */
+.recall-card-text { position: relative; height: 14.5rem; min-width: 0; overflow: hidden; mask-image: linear-gradient(to bottom, #000 calc(100% - 1.2rem), transparent); }
+.recall-card-words { display: grid; align-content: start; gap: 6px; width: 100%; }
+.recall-card h2 {
+  font: 700 clamp(1.35rem, 1.6vw, 2.1rem)/1.07 var(--display);
+  letter-spacing: -.025em;
+  overflow-wrap: anywhere;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  overflow: hidden;
+}
+.recall-game-meta { color: var(--muted); line-height: 1.28; overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
+.recall-status { font-size: .9rem; line-height: 1.3; }
+.recall-context {
+  margin-top: 2px;
+  padding: 6px 10px;
+  border-left: 3px solid var(--ink);
+  background: var(--paper);
+  font-size: .88rem;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  overflow: hidden;
+}
+
+.recall-stack { position: relative; width: 100%; aspect-ratio: 3 / 4; }
+.recall-stack > span { position: absolute; inset: 0; transform-origin: 50% 90%; }
+.recall-stack .cover-art { height: 100%; border-radius: 10px; transition: box-shadow var(--duration-enter) var(--ease-out); }
+.recall-stack-front .cover-art { box-shadow: 6px 6px 0 var(--ink); }
+.recall-card-skeleton .recall-card-text { display: grid; align-content: start; gap: 12px; }
+.recall-panel-skeleton { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 280px), 1fr)); gap: 26px; padding-top: 34px; }
+.recall-panel-skeleton-rating { display: grid; gap: 22px; align-content: start; }
+
+.recall-state { display: grid; justify-items: start; gap: 12px; grid-column: 1 / -1; min-height: 14rem; align-content: start; color: var(--muted); }
+
+/* the panel inline: its title is the card's, Esc clears the draft, the notes box keeps one height */
+.recall-panel { width: 100%; }
+.recall-panel .rating-panel-head { justify-content: flex-end; min-height: 1.4rem; }
+.recall-panel .rating-panel-title {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+.recall-panel .rating-cancel { display: none; }
+.recall-panel .rating-hint { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.recall-panel .rating-fields .rating-field-notes textarea { min-height: 5.6rem; max-height: 5.6rem; }
+@container (min-width: 620px) {
+  .recall-panel .rating-fields .rating-field-notes textarea { min-height: 9.5rem; max-height: 9.5rem; }
+}
+.recall-answers { display: flex; flex: 1 1 100%; flex-wrap: wrap; gap: 8px 10px; }
+.recall-answers .press-button { gap: 7px; min-height: 40px; }
+.recall-answers kbd, .recall-panel .rating-save kbd { color: var(--muted); font: 700 .66rem/1 'Bricolage Grotesque', system-ui, sans-serif; }
+
+/* ---------- the log ---------- */
 
 .recall-log { width: 100%; border-top: 2px dashed var(--line); padding-top: 12px; }
+.recall-log[hidden] { display: block; visibility: hidden; }
 .recall-log h2 { font-size: 1rem; margin-bottom: 6px; }
-.recall-log li { display: grid; grid-template-columns: 26px minmax(0, 1fr) auto; gap: 10px; align-items: center; padding: 4px 0; font-size: .88rem; font-weight: 700; overflow-wrap: anywhere; }
+.recall-log ul { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 17rem), 1fr)); column-gap: 18px; }
+.recall-log li { display: grid; grid-template-columns: 26px minmax(0, 1fr) auto; gap: 10px; align-items: center; padding: 4px 0; font-size: .88rem; font-weight: 700; }
+.recall-log li > span { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .recall-log .cover-art { border-width: 1px; border-radius: 3px; }
-.recall-log b { padding: 1px 6px; border: 1.5px solid var(--ink); border-radius: 999px; background: var(--paper); text-align: center; }
+.recall-log b { padding: 1px 7px; border: 1.5px solid var(--ink); border-radius: 999px; background: var(--paper); text-align: center; white-space: nowrap; }
+.recall-log .recall-log-ten { background: var(--coral); }
+.recall-log .recall-log-nine { background: var(--gold); }
+.recall-log .recall-log-eight { background: var(--mint); }
+.recall-log .recall-log-seven { background: var(--blue); }
+.recall-log .recall-log-six { background: var(--lilac); }
+
+/* ---------- where they land ---------- */
 
 .recall-landing { min-width: 0; background: #f3effa; }
 .recall-landing-header { display: flex; flex-wrap: wrap; align-items: baseline; gap: 5px 14px; padding: 22px var(--recall-gutter) 14px; }
@@ -99,6 +172,7 @@
 .recall-landing .shelf-lane-label { padding: 16px 0 12px var(--recall-gutter); }
 .recall-tier h3 { margin-top: 8px; font-size: .96rem; line-height: 1.12; }
 .recall-tier-covers {
+  position: relative;
   display: flex;
   flex-wrap: wrap;
   align-content: flex-start;
@@ -112,49 +186,66 @@
 .recall-tier-covers .cover-rating { min-width: 26px; height: 26px; padding-inline: 3px; font-size: .72rem; }
 .recall-tier-covers .cover-title, .recall-tier-covers .cover-year, .recall-tier-covers .cover-note { display: none; }
 .recall-tier-new .cover-frame { outline: 2px solid var(--ink); outline-offset: 3px; border-radius: 6px; }
-.recall-tier-new .cover-button:focus-visible { outline-color: #6d3db3; outline-offset: 5px; }
-.recall-new-label { position: absolute; bottom: -6px; left: -4px; font-size: .65rem; line-height: 1; pointer-events: none; }
+.recall-tier-new .cover:focus-visible { outline-color: #6d3db3; outline-offset: 5px; }
+.recall-new-label { position: absolute; bottom: -6px; left: -4px; font-size: .65rem; line-height: 1; pointer-events: none; white-space: nowrap; }
 .recall-tier-covers .recall-tier-more { align-self: center; width: auto; font-size: .82rem; font-weight: 700; }
+
+/* ---------- header and queues ---------- */
+
+.recall-header { display: grid; grid-template-columns: auto 1fr; align-items: center; gap: 10px 18px; width: 100%; }
+.recall-header p { grid-column: 1 / -1; }
+.recall-queues { display: flex; width: fit-content; overflow: hidden; border: 2px solid var(--ink); border-radius: 8px; background: white; }
+.recall-queues a { padding: 5px 12px; text-decoration: none; font-size: .9rem; font-weight: 700; transition: background-color var(--duration-hover) ease, color var(--duration-hover) ease; }
+.recall-queues a+a { border-left: 2px solid var(--ink); }
+@media (hover: hover) and (pointer: fine) {
+  .recall-queues a:hover { background: var(--lilac); color: var(--ink); }
+  .recall-queues a[aria-current]:hover { background: var(--ink); color: white; }
+}
+.recall-queues a[aria-current] { color: white; background: var(--ink); }
 
 @media (max-width: 920px) {
   .recall { grid-template-columns: minmax(0, 1fr); }
   .recall-deck { border-right: 0; border-bottom: 2px solid var(--ink); }
-  .recall-stack { max-width: 250px; }
   .recall-landing .recall-tier { grid-template-columns: minmax(0, 1fr); }
   .recall-landing .shelf-lane-label { flex-flow: row wrap; align-items: baseline; gap: 8px 10px; padding-bottom: 0; }
   .recall-tier-covers { flex-wrap: nowrap; overflow-x: auto; overscroll-behavior-inline: contain; scrollbar-width: thin; padding-inline: var(--recall-gutter); }
 }
 
-@media (max-width: 540px) {
+@media (max-width: 600px) {
   .recall-deck { gap: 14px; padding-block: 18px 22px; }
   .recall-batches { gap: 6px; }
   .recall-batch-choice { min-height: 36px; padding-inline: 8px; font-size: .82rem; }
   .recall-progress { gap: 8px; font-size: .83rem; }
   .recall-progress b { font-size: 1.2rem; }
-  .recall-card { grid-template-columns: minmax(0, min(34%, 118px)) minmax(0, 1fr); gap: 16px; }
+  .recall-play { grid-template-columns: minmax(0, 1fr); gap: 14px; }
+  .recall-card { grid-template-columns: minmax(0, 108px) minmax(0, 1fr); gap: 14px; }
+  .recall-card-text { height: 144px; }
+  .recall-card h2 { font-size: 1.3rem; -webkit-line-clamp: 2; }
+  .recall-game-meta { -webkit-line-clamp: 1; }
+  .recall-header p { display: none; }
   .recall-stack-front .cover-art { box-shadow: 4px 4px 0 var(--ink); }
-  .recall-ask { display: none; }
-  .recall-controls { gap: 12px; }
-  .recall-scores .recall-score { min-height: 54px; font-size: 1.36rem; }
-  .recall-actions { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
-  .recall-actions .press-button { min-height: 44px; padding-inline: 4px; line-height: 1.1; }
-  .recall-actions kbd { display: none; }
-  .recall-shortcuts { grid-column: span 2; justify-self: start; }
+  .recall-context { -webkit-line-clamp: 2; }
+  .recall-state { min-height: 8rem; }
+  .recall-answers { display: grid; grid-template-columns: repeat(auto-fit, minmax(7.5rem, 1fr)); }
+  .recall-answers .press-button { min-height: 44px; padding-inline: 6px; line-height: 1.1; }
+  .recall-answers kbd { display: none; }
+  /* on a phone the quick answers sit under the slider, and Save stays in reach above the bottom nav */
+  .recall-panel .rating-panel-grid > * { order: 2; }
+  .recall-panel .rating-panel-rating { order: 0; }
+  .recall-panel .rating-extras { order: 1; padding-top: 0; border-top: 0; }
+  .recall-panel .rating-panel-foot {
+    order: 3;
+    position: sticky;
+    z-index: 2;
+    bottom: calc(67px + env(safe-area-inset-bottom));
+    padding: 8px 0;
+    border-top: 1px dashed var(--line);
+    background: white;
+  }
+  .recall-panel .rating-panel-head { order: 4; }
   .recall-log { display: none; }
   .recall-landing-header { padding-block: 16px 10px; }
   .recall-tier .tier-number { font-size: 3rem; }
   .recall-tier-covers { padding-block: 12px 16px; }
   .recall-tier-covers > li { width: 50px; }
 }
-
-.recall-header { display: grid; grid-template-columns: auto 1fr; align-items: center; gap: 10px 18px; width: 100%; }
-.recall-header p { grid-column: 1 / -1; }
-.recall-queues { display: flex; width: fit-content; overflow: hidden; border: 2px solid var(--ink); border-radius: 8px; background: white; }
-.recall-queues a { padding: 5px 12px; text-decoration: none; font-size: .9rem; font-weight: 700; }
-.recall-queues a+a { border-left: 2px solid var(--ink); }
-.recall-queues a:hover { background: var(--lilac); color: var(--ink); }
-.recall-queues a[aria-current] { color: white; background: var(--ink); }
-.recall-status { margin-bottom: 8px; font-size: .92rem; }
-.recall-context { max-width: 48ch; margin-bottom: 12px; padding: 6px 10px; border-left: 3px solid var(--ink); background: var(--paper); font-size: .9rem; line-height: 1.4; overflow-wrap: anywhere; }
-.recall-actions .press-button[aria-pressed='true'] { background: var(--ink); color: white; }
-.recall-actions .press-button[aria-pressed='true'] kbd { color: var(--lilac); }
