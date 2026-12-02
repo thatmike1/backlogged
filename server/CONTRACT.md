@@ -22,16 +22,18 @@ Other actions cover library statistics (`library.stats {}`), local title search 
 
 IGDB game results include developer and franchise names and separate critic and community ratings when available. `game.backfill` returns `{ requested, updated, missing }` from the completed job. `missing` lists IDs IGDB did not return. By default backfill skips games that already have expanded metadata. Send `refresh: true` to fetch those again.
 
-Compare refines ratings from "which did you enjoy more" votes. The model is in [docs/compare-model.md](../docs/compare-model.md).
+Compare refines ratings from "which did you enjoy more" votes, so it only takes games that are rated and played (status `played`, `playing` or `dropped`); vibe ratings stay out. The model is in [docs/compare-model.md](../docs/compare-model.md).
 
 | Action | Flat input | Result |
 | --- | --- | --- |
-| `comparison.next` | `{ avoid?: [igdbId, igdbId] }` | `{ pair: { left, right } \| null, votes, skips, ratedGames, message }`. Cards carry no ratings |
-| `comparison.vote` | `{ left, right, outcome }` with outcome `left`, `right`, `equal` or `skip` | `{ id, votes, skips, ratedGames }`. Both games need a rating |
-| `comparison.undo` | `{}` | `{ undone: { id, outcome, pair } \| null, votes, skips, ratedGames }`. Removes the latest vote or skip |
+| `comparison.next` | `{ avoid?: [igdbId, igdbId] }` | `{ pair: { left, right } \| null, ahead, votes, skips, ratedGames, message }`. Cards carry no ratings |
+| `comparison.vote` | `{ left, right, outcome, showing?: [igdbId, igdbId] }` with outcome `left`, `right`, `equal` or `skip` | `{ id, votes, skips, ratedGames, pair, ahead, message }`. Both games need a rating (`404 not_rated`) and a played status (`409 not_played`) |
+| `comparison.undo` | `{}` | `{ undone: { id, outcome, pair } \| null, ahead, votes, skips, ratedGames }`. Removes the latest vote or skip; `ahead` belongs to `undone.pair` |
 | `comparison.standings` | `{}` | `{ games: [{ rank, igdbId, name, userRating, calibrated, strength, uncertainty, votes }], ... }` |
 
 Votes live in their own `comparisons` table; ratings are never rewritten by them.
+
+`ahead` is `{ left, right, equal, skip }`: for each answer to `pair`, the pair (same card shape) that `comparison.next` with `avoid` set to `pair` returns after that answer is recorded, or `null` when nothing would be left. It is `null` when `pair` is. The page shows `ahead[answer]` the moment he answers and posts the vote with `showing` set to it; the vote returns that pair as `pair` while it is still a fair question (two different played, rated games, not the pair just answered, never skipped), otherwise the server's own next pair, and `ahead` for whichever it returns. Callers that ignore `ahead`, `showing` and the vote's `pair` work as before.
 
 Discover, Recall, taste profile and game-fit inputs are in the [discovery contract](../discovery/CONTRACT.md). All registered actions share HTTP, CLI, MCP, validation and change events.
 

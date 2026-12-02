@@ -3,16 +3,24 @@ import { ActionError, defineAction } from "oneset";
 import { z } from "zod";
 import type { BackloggedAction } from "../actions.js";
 import * as db from "../db/index.js";
-import { calibrated, fit, nextPair, standings, type Outcome } from "./model.js";
+import { hasPlayed } from "../scale.mjs";
+import { calibrated, fit, nextPair, standings, type Fit, type Outcome } from "./model.js";
 
 const igdbId = z.number().int().positive();
 const outcome = z.enum(["left", "right", "equal", "skip"]);
 type Recorded = { id: number; left: number; right: number; outcome: Outcome | "skip"; createdAt: string };
 
-/** Compare: which of two rated games did Mike enjoy more. votes calibrate the ratings, never overwrite them. */
+const answers = ["left", "right", "equal", "skip"] as const;
+type Answer = (typeof answers)[number];
+const pairKey = (a: number, b: number) => (a < b ? `${a}:${b}` : `${b}:${a}`);
+
+/**
+ * Compare: which of two rated games did Mike enjoy more. votes calibrate the ratings, never overwrite them.
+ * it asks which he enjoyed more, so it only takes games he has played: a vibe rating on an unplayed game is left out.
+ */
 export function createComparison(store: DatabaseSync, random: () => number = Math.random): readonly BackloggedAction[] {
   function rated() {
-    return db.getLibrary(store).flatMap((entry) => entry.userRating === null ? [] : [entry]);
+    return db.getLibrary(store).flatMap((entry) => entry.userRating === null || !hasPlayed(entry.status) ? [] : [entry]);
   }
 
   // votes are stored by internal game id and read back by IGDB id, the id every client uses
@@ -55,69 +63,121 @@ export function createComparison(store: DatabaseSync, random: () => number = Mat
     return { votes: counted.length, skips: votes.length - counted.length, ratedGames: count };
   }
 
+  type State = ReturnType<typeof current>;
+  type Pair = readonly [number, number];
+
+  function cards(state: State, pair: Pair | null) {
+    if (!pair) return null;
+    const left = state.entries.find(({ game }) => game.igdbId === pair[0]);
+    const right = state.entries.find(({ game }) => game.igdbId === pair[1]);
+    return left && right ? { left: card(left), right: card(right) } : null;
+  }
+
+  function emptyMessage(state: State) {
+    return state.entries.length < 2 ? "Rate at least two games you have played to compare them."
+      : "No close calls left: every pair is answered, skipped or clearly apart. Rating more games opens new ones.";
+  }
+
+  /**
+   * the pair that follows each answer to `pair`: the same fit and picker run on the history plus that one answer,
+   * avoiding `pair`, exactly as `comparison.next` with `avoid: pair` would after the real vote. a skip leaves the
+   * fit as it is, so `model` (the fit of `state`) is reused for it
+   */
+  function lookAhead(state: State, pair: Pair | null, model: Fit) {
+    if (!pair) return null;
+    const ahead = {} as Record<Answer, ReturnType<typeof cards>>;
+    for (const outcome of answers) {
+      const answer = { id: 0, left: pair[0], right: pair[1], outcome, createdAt: "" };
+      const after = outcome === "skip" ? model : fit(state.games, [...state.decided, { left: pair[0], right: pair[1], outcome }]);
+      ahead[outcome] = cards(state, nextPair(after, [...state.votes, answer], random, pair));
+    }
+    return ahead;
+  }
+
+  /** a pair the page already moved to is kept while it is still a fair question: two played, rated, different games, not the pair just answered, never skipped */
+  function stillValid(state: State, showing: Pair | undefined, answered: Pair): showing is Pair {
+    if (!showing || showing[0] === showing[1] || pairKey(...showing) === pairKey(...answered)) return false;
+    const ids = new Set(state.games.map(({ id }) => id));
+    if (!ids.has(showing[0]) || !ids.has(showing[1])) return false;
+    const key = pairKey(...showing);
+    return !state.votes.some(({ left, right, outcome }) => outcome === "skip" && pairKey(left, right) === key);
+  }
+
   return [
     defineAction({
       name: "comparison.next",
       area: "compare",
-      summary: "Get the next pair of rated games to compare: the closest or least certain matchup first. Ratings are left out so they do not sway the vote.",
+      summary: "Get the next pair of played, rated games to compare: the closest or least certain matchup first. Ratings are left out so they do not sway the vote. `ahead` holds the pair that follows each answer.",
       mutates: false,
       input: z.strictObject({ avoid: z.tuple([igdbId, igdbId]).optional() }),
       run: ({ avoid }) => {
-        const { entries, votes, games, decided } = current();
-        const pair = nextPair(fit(games, decided), votes, random, avoid);
-        const byId = new Map(entries.map((entry) => [entry.game.igdbId, entry]));
+        const state = current();
+        const model = fit(state.games, state.decided);
+        const pair = nextPair(model, state.votes, random, avoid);
         return {
-          pair: pair ? { left: card(byId.get(pair[0])!), right: card(byId.get(pair[1])!) } : null,
-          ...progress(votes, entries.length),
-          message: pair ? null : entries.length < 2 ? "Rate at least two games to compare them."
-            : "No close calls left: every pair is answered, skipped or clearly apart. Rating more games opens new ones.",
+          pair: cards(state, pair),
+          ahead: lookAhead(state, pair, model),
+          ...progress(state.votes, state.entries.length),
+          message: pair ? null : emptyMessage(state),
         };
       },
     }),
     defineAction({
       name: "comparison.vote",
       area: "compare",
-      summary: "Record which of two rated games the user enjoyed more: left, right, equal, or skip when they cannot say. Stored apart from the ratings.",
+      summary: "Record which of two played, rated games the user enjoyed more: left, right, equal, or skip when they cannot say. Stored apart from the ratings. Pass `showing`, the pair already on screen, to keep it as the next pair; returns that pair (or the server's own) and its `ahead`.",
       mutates: true,
-      input: z.strictObject({ left: igdbId, right: igdbId, outcome }),
-      run: ({ left, right, outcome }) => db.transaction(store, () => {
+      input: z.strictObject({ left: igdbId, right: igdbId, outcome, showing: z.tuple([igdbId, igdbId]).optional() }),
+      run: ({ left, right, outcome, showing }) => db.transaction(store, () => {
         if (left === right) throw new ActionError(400, "same_game", "Compare two different games.");
         const ids = [left, right].map((id) => {
           const game = db.getGameByIgdbId(store, id);
           const entry = game && db.getLibraryEntry(store, game.id);
-          if (!game || entry?.userRating == null) {
+          if (!game || !entry || entry.userRating === null) {
             throw new ActionError(404, "not_rated", "Both games need a rating on the shelf to be compared.");
+          }
+          if (!hasPlayed(entry.status)) {
+            throw new ActionError(409, "not_played", "Compare asks which game you enjoyed more, so both need to be played, playing or dropped.");
           }
           return game.id;
         });
         const id = store.prepare("INSERT INTO comparisons (left_game_id, right_game_id, outcome) VALUES (?, ?, ?)")
           .run(ids[0]!, ids[1]!, outcome).lastInsertRowid;
-        return { id: Number(id), ...progress(history(), rated().length) };
+        const state = current();
+        const model = fit(state.games, state.decided);
+        const pair = stillValid(state, showing, [left, right]) ? showing : nextPair(model, state.votes, random, [left, right]);
+        return {
+          id: Number(id),
+          ...progress(state.votes, state.entries.length),
+          pair: cards(state, pair),
+          ahead: lookAhead(state, pair, model),
+          message: pair ? null : emptyMessage(state),
+        };
       }),
     }),
     defineAction({
       name: "comparison.undo",
       area: "compare",
-      summary: "Take back the latest comparison vote (or skip) and return its pair so it can be answered again.",
+      summary: "Take back the latest comparison vote (or skip) and return its pair so it can be answered again, with `ahead` for that pair.",
       mutates: true,
       input: z.strictObject({}),
       run: () => db.transaction(store, () => {
         const last = history().at(-1);
-        if (!last) return { undone: null, ...progress([], rated().length) };
+        if (!last) return { undone: null, ahead: null, ...progress([], rated().length) };
         store.prepare("DELETE FROM comparisons WHERE id = ?").run(last.id);
-        const byId = new Map(rated().map((entry) => [entry.game.igdbId, entry]));
-        const left = byId.get(last.left);
-        const right = byId.get(last.right);
+        const state = current();
+        const pair = cards(state, [last.left, last.right]);
         return {
-          undone: { id: last.id, outcome: last.outcome, pair: left && right ? { left: card(left), right: card(right) } : null },
-          ...progress(history(), byId.size),
+          undone: { id: last.id, outcome: last.outcome, pair },
+          ahead: pair ? lookAhead(state, [last.left, last.right], fit(state.games, state.decided)) : null,
+          ...progress(state.votes, state.entries.length),
         };
       }),
     }),
     defineAction({
       name: "comparison.standings",
       area: "compare",
-      summary: "Rated games in calibrated order: each original rating beside the score the comparison votes give it on the same 1-10 scale.",
+      summary: "Played, rated games in calibrated order: each original rating beside the score the comparison votes give it on the same 1-10 scale.",
       mutates: false,
       input: z.strictObject({}),
       run: () => {
