@@ -43,7 +43,7 @@ The covariance is the Laplace approximation: the inverse of the negative Hessian
 | RECENT | 6 questions | a game shown this recently is offered less |
 | TIE | 10⁻⁷ rating points | strengths closer than this count as tied |
 
-To first order, one decided vote pulls each game by β τ²/2 = 0.125 points (the vote's slope of ½, times β, times the prior variance). The curvature of the vote term trims that: two games at the same rating move 0.115 each. The 0.125 is exact only where the vote leaves the two level, since the vote's curvature then sits at the zero-gap value on both sides (see the 0.25 edge below). Both τ²β and τ²β² matter, through the curvature, so β and τ are a pair: β = 1 is a plausible reading of how noisy his votes are, not a measured one, τ was tuned with β fixed at 1, and changing β means retuning τ.
+To first order, one decided vote pulls each game by β τ²/2 = 0.125 points (the vote's slope of ½, times β, times the prior variance). At the fitted mode each game sits where the prior's pull, 4 per rating point, balances the vote's slope, and that slope is exactly ½ only at a zero gap and shrinks as the two separate. So two games at the same rating, which the vote pushes apart, move 0.115 each, and 0.125 is exact only where the vote leaves the two level (see the 0.25 edge below). Both τ²β and τ²β² matter, through the curvature, so β and τ are a pair: β = 1 is a plausible reading of how noisy his votes are, not a measured one, τ was tuned with β fixed at 1, and changing β means retuning τ.
 
 τ was set from the behaviour it should produce, each point asserted in `src/compare/compare.test.ts`:
 
