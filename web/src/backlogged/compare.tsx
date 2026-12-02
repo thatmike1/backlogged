@@ -135,6 +135,11 @@ export function Compare() {
     return () => window.removeEventListener('keydown', onKey);
   }, []);
 
+  // the standings are small and quick: have them in hand before he opens the strip (loading them shows nothing)
+  useEffect(() => {
+    if (view.started) void client.prefetchQuery(standingsQuery());
+  }, [client, view.started]);
+
   const { pair } = view;
   const toggle = () => {
     if (!open) void client.prefetchQuery(standingsQuery());

@@ -181,7 +181,7 @@
   height: 100%;
   overflow-y: auto;
   overscroll-behavior: contain;
-  padding: 22px 22px 30px 4px;
+  padding: 22px 22px 30px 12px;
   opacity: 0;
   transition: opacity var(--duration-hover) ease;
 }
@@ -190,7 +190,7 @@
 
 .compare-standings { display: grid; gap: 2px; margin: 0; padding: 0; list-style: none; }
 .compare-standings li { display: grid; grid-template-columns: 2.2em 26px minmax(0, 1fr) auto; align-items: center; gap: 10px; padding: 4px 0; font-size: .9rem; font-weight: 700; }
-.compare-standings img, .compare-standings li > span[aria-hidden] { width: 26px; aspect-ratio: 3 / 4; border: 1px solid var(--ink); border-radius: 3px; object-fit: cover; }
+.compare-standings img, .compare-standings li > span[aria-hidden]:not(.skeleton) { width: 26px; aspect-ratio: 3 / 4; border: 1px solid var(--ink); border-radius: 3px; object-fit: cover; }
 .compare-standings .compare-unvoted { color: var(--muted); font-weight: 500; }
 .compare-rank { color: var(--muted); font-variant-numeric: tabular-nums; text-align: right; }
 .compare-standing-name { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
