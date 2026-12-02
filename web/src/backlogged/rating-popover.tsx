@@ -127,6 +127,8 @@ export function RatingPopover({ anchor, focus = 'rating', onClose, onSave, ...pa
 
   const closing = useRef<CloseReason>('save');
   async function save(changes: RatingChanges, opened: RatingEntry | null) {
+    // a popover already cancelled (and still leaving) never saves what he cancelled
+    if (closed.current) return false;
     const reason = closing.current;
     closing.current = 'save';
     close(reason);

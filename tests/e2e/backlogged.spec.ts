@@ -535,3 +535,17 @@ test("a Recall quick answer saves its own field and leaves a note changed elsewh
   await expect(toast(page, `Marked ${backlogGame.name} not for me.`)).toBeVisible();
   expect(backlogged.entry(backlogGame.igdbId)).toMatchObject({ status: "skipped", notes: "maybe someday" });
 });
+
+test("Escape in Recall clears the draft, so a later Save does not commit it", async ({ page, request, backlogged }) => {
+  await addGame(request, prism.igdbId, { status: "played" });
+  await page.goto("/recall?queue=unrated");
+  await expect(page.getByRole("heading", { name: prism.name, exact: true })).toBeVisible();
+  const notes = page.getByRole("textbox", { name: "Notes" });
+  await notes.fill("cancel me");
+  await page.keyboard.press("Escape");
+  await expect(notes).toHaveValue("");
+  await page.keyboard.press("7");
+  await page.getByRole("button", { name: "Save" }).click();
+  await expect(toast(page, `Rated ${prism.name} 7.`)).toBeVisible();
+  expect(backlogged.entry(prism.igdbId)).toMatchObject({ userRating: 7, notes: null });
+});
