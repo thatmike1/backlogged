@@ -5,7 +5,7 @@ import * as db from "../db/index.js";
 import { emptyMetadata, type GameData, type GameStatus } from "../types/index.js";
 import { createDiscovery } from "../../discovery/actions.js";
 import { createComparison } from "./actions.js";
-import { calibrated, fit, LEVEL, nextPair, probe, standings, type Outcome, type Rated, type Vote } from "./model.js";
+import { calibrated, fit, LEVEL, nextPair, probe, RECENT, standings, type Outcome, type Rated, type Vote } from "./model.js";
 
 function game(igdbId: number, name: string): GameData {
   return {
@@ -89,6 +89,10 @@ test("an exact tie keeps the higher rating first, whatever the solver's last dig
     const games = [{ id: 1, rating: low }, { id: 2, rating: high }];
     assert.equal(standings(games, Array.from({ length: count }, () => win(1, 2)))[0]!.id, 2, `${low} vs ${high}`);
   }
+  // the same tie reached through a third game, where the solver's leftover lands on the other side
+  const three = [{ id: 1, rating: 8.5 }, { id: 2, rating: 9 }, { id: 3, rating: 1 }];
+  const votes: Vote[] = [win(1, 2), win(1, 2), { left: 1, right: 3, outcome: "equal" }, { left: 2, right: 3, outcome: "equal" }];
+  assert.equal(standings(three, votes)[0]!.id, 2);
 });
 
 test("about equal pulls two games together without ordering them", () => {
@@ -125,6 +129,8 @@ test("the fit lands on the mode even under many lopsided votes", () => {
   // a pile of "about equal" between a 1 and a 10 pulls them together, never apart, and stays finite
   const level = fit([{ id: 1, rating: 1 }, { id: 2, rating: 10 }], Array.from({ length: 10000 }, (): Vote => ({ left: 1, right: 2, outcome: "equal" }))).mean;
   assert.ok(level[0]! > 1 && level[1]! < 10 && level[0]! < level[1]!);
+  // a broken input fails loudly instead of returning NaN strengths
+  assert.throws(() => fit([{ id: 1, rating: Number.NaN }, { id: 2, rating: 9 }], [win(1, 2)]));
   const library = [{ id: 1, rating: 1 }, ...Array.from({ length: 24 }, (_, i) => ({ id: i + 2, rating: 10 }))];
   const votes = library.slice(1).flatMap(({ id }) => Array.from({ length: 5 }, () => win(1, id)));
   const { mean } = fit(library, votes);
@@ -231,6 +237,41 @@ test("an 8.5 and a 9 answered about equal are not asked again", () => {
   const history: Vote[] = [{ left: 1, right: 2, outcome: "equal" }];
   assert.equal(nextPair(fit(games, history), history, () => 0.5), null);
   assert.ok(LEVEL > 0.5);
+});
+
+test("an upset answered about equal afterwards is no longer a rematch", () => {
+  const games: Rated[] = [{ id: 1, rating: 8 }, { id: 2, rating: 9.25 },
+    ...Array.from({ length: 12 }, (_, i) => ({ id: 10 + i, rating: 5 }))];
+  // the upset, then "about equal", then five questions elsewhere: an odd turn, where a rematch would go first
+  const elsewhere = Array.from({ length: 5 }, (_, i): Vote => ({ left: 10 + 2 * i, right: 11 + 2 * i, outcome: "equal" }));
+  const history: Vote[] = [win(1, 2), { left: 1, right: 2, outcome: "equal" }, ...elsewhere];
+  const model = fit(games, history);
+  assert.ok(model.mean[1]! - model.mean[0]! > LEVEL, "still apart, so only the rematch rule could bring it back");
+  assert.notEqual(key(nextPair(model, history, () => 0.5)), "1:2");
+});
+
+test("a skipped question does not use up the turn for pairs rated apart", () => {
+  const games: Rated[] = [{ id: 1, rating: 9 }, { id: 2, rating: 9 }, { id: 3, rating: 9 }, { id: 4, rating: 8.5 }, { id: 5, rating: 8.5 }];
+  const history: Asked[] = [{ left: 1, right: 2, outcome: "left" }, { left: 3, right: 4, outcome: "skip" }];
+  const pair = nextPair(fit(games, [win(1, 2)]), history, () => 0.5)!;
+  const rating = (id: number) => games.find((game) => game.id === id)!.rating;
+  assert.notEqual(rating(pair[0]), rating(pair[1]));
+});
+
+test("one game rated off the half-point grid does not fill the session", () => {
+  // a lone 9.75 sits a quarter point from every 10 and 9.5, closer than any other pair rated apart
+  const games: Rated[] = [{ id: 1, rating: 9.75 },
+    ...Array.from({ length: 8 }, (_, i) => ({ id: 10 + i, rating: 10 })),
+    ...Array.from({ length: 8 }, (_, i) => ({ id: 20 + i, rating: 9.5 })),
+    ...Array.from({ length: 8 }, (_, i) => ({ id: 30 + i, rating: 9 }))];
+  const votes = session(games, new Map(games.map(({ id, rating }) => [id, rating])), 30);
+  const shown = votes.filter(({ left, right }) => left === 1 || right === 1).length;
+  assert.ok(shown <= 30 / RECENT + 1, `the 9.75 was shown ${shown} times in 30 questions`);
+  // and no pair comes back within a few questions
+  for (let i = 0; i < votes.length; i += 1) {
+    const pair = key([votes[i]!.left, votes[i]!.right]);
+    assert.ok(!votes.slice(i + 1, i + 4).some(({ left, right }) => key([left, right]) === pair), `pair ${pair} repeated`);
+  }
 });
 
 test("an upset that the fit still disagrees with comes back as a rematch before fresh ties", () => {

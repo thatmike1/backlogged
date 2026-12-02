@@ -21,6 +21,10 @@ export const TAU = 0.5;
 export const NU = 1;
 /** a pair whose order is less likely than this to be wrong is not worth asking about */
 export const OPEN = 0.05;
+/** strengths closer than this are a tie: well above what the solver leaves (its gradient stops under 1e-9) */
+export const TIE = 1e-7;
+/** a game shown in one of the last RECENT questions is offered less, so one game cannot fill a session */
+export const RECENT = 6;
 /** after "about equal", a pair counts as settled while its fitted gap stays under this: wider than his half-point steps */
 export const LEVEL = 0.75;
 
@@ -111,7 +115,7 @@ export function fit(games: readonly Rated[], votes: readonly Vote[]): Fit {
   for (let iteration = 0; iteration < 100; iteration += 1) {
     const { gradient, hessian } = derivatives(setup, mean);
     const factor = cholesky(hessian, n);
-    if (Math.max(0, ...gradient.map(Math.abs)) < 1e-9) {
+    if (largest(gradient) < 1e-9) {
       atMode = factor;
       break;
     }
@@ -120,7 +124,7 @@ export function fit(games: readonly Rated[], votes: readonly Vote[]): Fit {
     // near the mode the gain falls below the roundoff of the summed log posterior and Armijo can no longer
     // tell a good step from a bad one; there a step that at least halves the gradient is accepted instead
     const start = logPosterior(setup, mean);
-    const steepest = Math.max(0, ...gradient.map(Math.abs));
+    const steepest = largest(gradient);
     let slope = 0;
     for (let i = 0; i < n; i += 1) slope += gradient[i]! * step[i]!;
     let t = 1;
@@ -131,18 +135,34 @@ export function fit(games: readonly Rated[], votes: readonly Vote[]): Fit {
       // only where the expected gain is too small for the summed log posterior to resolve; further out a
       // smaller gradient can sit on the wrong side of the mode
       const unresolvable = t * slope < 1e-10 * (1 + Math.abs(start));
-      if (unresolvable && Math.max(0, ...derivatives(setup, next, false).gradient.map(Math.abs)) <= steepest / 2) break;
+      if (unresolvable && largest(derivatives(setup, next, false).gradient) <= steepest / 2) break;
     }
     if (t <= 1e-12) break;
     mean = next;
   }
   if (!atMode) {
     const { gradient, hessian } = derivatives(setup, mean);
-    if (Math.max(0, ...gradient.map(Math.abs)) >= 1e-6) throw new Error("compare model: the fit did not reach the posterior mode");
+    // written so a NaN anywhere fails the check instead of slipping through it
+    if (!(largest(gradient) < 1e-6)) throw new Error("compare model: the fit did not reach the posterior mode");
     atMode = cholesky(hessian, n);
   }
   // covariance at the accepted mode, not at the last iterate before it
   return { ids, ratings: prior, mean, covariance: invertWith(atMode, n) };
+}
+
+/** largest absolute entry; NaN if any entry is NaN */
+function largest(values: Float64Array): number {
+  let top = 0;
+  for (const value of values) {
+    if (Number.isNaN(value)) return Number.NaN;
+    top = Math.max(top, Math.abs(value));
+  }
+  return top;
+}
+
+/** +1 when game a stands above game b, -1 below, 0 only for the same rating at a tie; standings and rematches agree */
+function order(strengthGap: number, ratingGap: number): number {
+  return Math.abs(strengthGap) > TIE ? Math.sign(strengthGap) : Math.sign(ratingGap);
 }
 
 export function standings(games: readonly Rated[], votes: readonly Vote[]): Standing[] {
@@ -158,11 +178,7 @@ export function standings(games: readonly Rated[], votes: readonly Vote[]): Stan
   }
   return games.map(({ id, rating }, i) => ({
     id, rating, strength: mean[i]!, sd: Math.sqrt(covariance[i * n + i]!), votes: counts.get(id) ?? 0,
-  })).sort((a, b) => {
-    // strengths within solver precision are a tie, broken by rating, so roundoff never reorders his ratings
-    const gap = b.strength - a.strength;
-    return (Math.abs(gap) > 1e-9 ? gap : 0) || b.rating - a.rating || a.id - b.id;
-  });
+  })).sort((a, b) => order(b.strength - a.strength, b.rating - a.rating) || a.id - b.id);
 }
 
 /** the score shown on the 1-10 scale, to one decimal */
@@ -170,11 +186,13 @@ export const calibrated = (strength: number) => Math.round(Math.min(10, Math.max
 
 /**
  * the next matchup. each pair scores P(order wrong) = Phi(-|m_i - m_j| / sd(s_i - s_j)) from the full posterior,
- * divided by 1 + 2k for a pair already answered k times. on his shelf most pairs share a rating and score exactly
- * 0.5, so every other question is kept for pairs rated apart, or for a rematch: a pair whose own votes still
- * disagree with the fitted order, which is not discounted. never offered: a skipped pair; a pair answered "about
- * equal" whose fitted gap is still under LEVEL; any pair scoring under OPEN. `avoid`, the pair just answered
- * (by default the latest pair in `history`), is offered only when nothing else is open. null means nothing is worth asking. left and right are shuffled.
+ * divided by 1 + 2k for a pair already answered k times, and by 1 + the times either game was shown in the last
+ * RECENT questions. on his shelf most pairs share a rating and score exactly 0.5, so every other answered question
+ * prefers pairs rated apart, or a rematch: a pair whose own decided votes still disagree with the standings order
+ * and whose latest answer was not "about equal"; a rematch is not discounted for its answers. never offered: a
+ * skipped pair; a pair answered "about equal" whose fitted gap is still under LEVEL; any pair scoring under OPEN.
+ * `avoid`, the pair just answered (by default the latest pair in `history`), is offered only when nothing else is
+ * open. null means nothing is worth asking. left and right are shuffled.
  */
 export function nextPair(
   model: Fit,
@@ -199,7 +217,13 @@ export function nextPair(
     }
     seen.set(pair, entry);
   }
-  const crossTurn = history.length % 2 === 1;
+  // parity over answered questions, so a skipped question does not use up the turn for pairs rated apart
+  const crossTurn = history.filter(({ outcome }) => outcome !== "skip").length % 2 === 1;
+  const recent = new Map<number, number>();
+  for (const { left, right } of history.slice(-RECENT)) {
+    recent.set(left, (recent.get(left) ?? 0) + 1);
+    recent.set(right, (recent.get(right) ?? 0) + 1);
+  }
   // without an explicit avoid, the latest pair in the history is the one just answered
   const last = avoid ?? (history.length ? [history.at(-1)!.left, history.at(-1)!.right] : undefined);
   const avoided = last && key(last[0], last[1]);
@@ -214,8 +238,9 @@ export function nextPair(
       const wrongOrder = normalCdf(-Math.abs(gap) / Math.sqrt(Math.max(variance, 1e-12)));
       // net counts wins for the smaller id; turn it into wins for game i
       const net = past ? (ids[i]! < ids[j]! ? past.net : -past.net) : 0;
-      const rematch = net !== 0 && Math.sign(net) !== Math.sign(gap);
-      const value = rematch ? wrongOrder : wrongOrder / (1 + 2 * (past?.answers ?? 0));
+      const rematch = net !== 0 && !past?.level && Math.sign(net) !== order(gap, ratings[i]! - ratings[j]!);
+      const exposure = 1 + (recent.get(ids[i]!) ?? 0) + (recent.get(ids[j]!) ?? 0);
+      const value = (rematch ? wrongOrder : wrongOrder / (1 + 2 * (past?.answers ?? 0))) / exposure;
       if (value < OPEN) continue;
       // rank: 0 = the slot this turn is for, 1 = anything else, 2 = the pair just answered
       const slot = !crossTurn || rematch || ratings[i] !== ratings[j] ? 0 : 1;
