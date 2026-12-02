@@ -4,9 +4,9 @@ The server listens on `http://127.0.0.1:1370`. Use `POST /api/actions/<name>` wi
 
 | Action | Flat input | Result |
 | --- | --- | --- |
-| `library.list` | `{ status?, minRating?, maxRating?, search?, genres?, categories? }` | Library entries, each with `game` and `categories` (legacy shape) |
-| `library.update` | `{ igdbId, status?, userRating?, notes?, hoursPlayed?, expected? }` | Updated library entry with game and categories |
-| `library.add` | `{ igdbId, status?, userRating?, notes?, hoursPlayed?, ifAbsent? }` | Library entry with game and categories. New entries default to `backlog` |
+| `library.list` | `{ status?, minRating?, maxRating?, vibe?, search?, genres?, categories? }` | Library entries, each with `game` and `categories` (legacy shape) |
+| `library.update` | `{ igdbId, status?, userRating?, notes?, progress?, hoursPlayed?, expected? }` | Updated library entry with game and categories |
+| `library.add` | `{ igdbId, status?, userRating?, notes?, progress?, hoursPlayed?, ifAbsent? }` | Library entry with game and categories. New entries default to `backlog` |
 | `library.remove` | `{ igdbId, expected?, returnSnapshot? }` | `{ removed: boolean, snapshot? }` |
 | `library.restore` | `{ igdbId, snapshot }` | Restored original library entry, including dates and ID |
 | `game.search` | `{ query, limit? }` | IGDB game records |
@@ -16,7 +16,7 @@ The server listens on `http://127.0.0.1:1370`. Use `POST /api/actions/<name>` wi
 | `recommendation.respond` | `{ id, response }` | Updated recommendation with game |
 | `recommendation.history` | `{ limit? }` | Recommendations with game, newest first |
 
-Library statuses are `backlog`, `playing`, `played`, `dropped`, `wishlist`, and `skipped`. Omit a field to preserve it on update. Send `null` to clear the rating, notes, or hours. Ratings run from 1 to 10. Hours are nonnegative. Release dates are Unix seconds. Metadata fields include `artworks`, `screenshots`, `keywords` and `playerPerspectives` as arrays, with art and screenshots returned as image URLs.
+Library statuses are `backlog`, `playing`, `played`, `dropped`, `wishlist`, and `skipped`. `progress` says how far he got, beside the status: `tried`, `abandoned`, `drifted`, `finished`, `replayed`, or `null` when he hasn't said. The server stores it as given; the page pairs it with a status (`statusForProgress` in `src/scale.mjs`). Omit a field to preserve it on update. Send `null` to clear the rating, notes, progress, or hours. Ratings run from 1 to 10. `library.list` with `vibe: true` keeps only vibe ratings, scores on games whose status is not `played`, `playing` or `dropped`. Hours are nonnegative. Release dates are Unix seconds. Metadata fields include `artworks`, `screenshots`, `keywords` and `playerPerspectives` as arrays, with art and screenshots returned as image URLs.
 
 Other actions cover library statistics (`library.stats {}`), local title search (`game.local-search { query }`), IGDB discovery (`game.discover { type?, genre?, limit? }`), and category management (`category.list {}`, `category.create { name, description?, color? }`, `category.tag { igdbId, categoryId, enabled? }`).
 
@@ -35,4 +35,4 @@ Votes live in their own `comparisons` table; ratings are never rewritten by them
 
 Discover, Recall, taste profile and game-fit inputs are in the [discovery contract](../discovery/CONTRACT.md). All registered actions share HTTP, CLI, MCP, validation and change events.
 
-`library.add` accepts `ifAbsent: true` to refuse a duplicate. `library.update` and `library.remove` accept an optional `expected` block with field values to compare atomically before saving. For example, an update that undoes a rating can require the ID and the rating it is undoing while leaving notes alone. A conflict returns `409 library_changed`. `library.remove` with `returnSnapshot: true` returns a snapshot for `library.restore`, which refuses to replace a newer entry.
+`library.add` accepts `ifAbsent: true` to refuse a duplicate. `library.update` and `library.remove` accept an optional `expected` block with field values to compare atomically before saving. For example, an update that undoes a rating can require the ID and the rating it is undoing while leaving notes alone. A conflict returns `409 library_changed`. `library.remove` with `returnSnapshot: true` returns a snapshot for `library.restore`, which refuses to replace a newer entry. A snapshot without `progress`, from a client older than the field, restores with `progress: null`.

@@ -37,6 +37,7 @@ CREATE TABLE IF NOT EXISTS library (
   status TEXT NOT NULL CHECK (status IN ('backlog', 'playing', 'played', 'dropped', 'wishlist', 'skipped')),
   user_rating REAL CHECK (user_rating >= 1 AND user_rating <= 10),
   notes TEXT,
+  progress TEXT CHECK (progress IN ('tried', 'abandoned', 'drifted', 'finished', 'replayed')),
   hours_played REAL,
   completed_at TEXT,
   started_at TEXT,
@@ -94,6 +95,11 @@ CREATE TABLE IF NOT EXISTS comparisons (
   CHECK (left_game_id <> right_game_id)
 );
 `;
+
+/** columns added to existing tables after the first schema; getDb adds any that a database lacks */
+export const columnAdditions = [
+  { table: "library", column: "progress", definition: "progress TEXT CHECK (progress IN ('tried', 'abandoned', 'drifted', 'finished', 'replayed'))" },
+] as const;
 
 /**
  * default categories to seed the database with
