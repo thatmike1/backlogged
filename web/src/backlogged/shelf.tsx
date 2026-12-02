@@ -2,6 +2,10 @@ import { useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { statusLabel, type Entry, type Game } from './api';
 import { CoverButton } from './cover';
+import { CoverRow } from './cover-row';
+import { useEntries } from './library';
+import { useTitle } from './use-title';
+import './shelf.css';
 
 const tiers = [
   { key: 'ten', score: '10', label: 'The canon', minimum: 10 },
@@ -40,11 +44,12 @@ function shelfLanes(entries: Entry[]): Lane[] {
 }
 
 interface ShelfProps {
-  entries: Entry[];
   onRate: (game: Game, anchor: HTMLElement) => void;
 }
 
-export function Shelf({ entries, onRate }: ShelfProps) {
+export function Shelf({ onRate }: ShelfProps) {
+  useTitle('Shelf');
+  const entries = useEntries();
   const [params, setParams] = useSearchParams();
   const selected = params.get('status');
   const filter = selected === 'waiting' ? selected : shelves.find(status => status === selected) ?? 'all';
@@ -86,10 +91,10 @@ export function Shelf({ entries, onRate }: ShelfProps) {
               <span>{lane.games.length} {lane.games.length === 1 ? 'game' : 'games'}</span>
               {lane.games.length > 4 && <button className="lane-toggle" type="button" aria-expanded={isExpanded} aria-controls={`games-${lane.key}`} onClick={() => { setExpanded(isExpanded ? undefined : lane.key); setGridLimit(gridPageSize); }}>{isExpanded ? 'Single row' : 'Show grid'}</button>}
             </div>
-            <ul className={`shelf-covers ${isExpanded ? 'shelf-covers-grid' : ''}`} id={`games-${lane.key}`}>
+            <CoverRow className={`shelf-covers ${isExpanded ? 'shelf-covers-grid' : ''}`} wrap={isExpanded} id={`games-${lane.key}`} restoreId={`shelf-${lane.key}`}>
               {(isExpanded ? lane.games.slice(0, gridLimit) : lane.games).map(entry => <li key={entry.game.igdbId}><CoverButton entry={entry} onRate={onRate} /></li>)}
               {isExpanded && lane.games.length > gridLimit && <li className="shelf-grid-more"><button type="button" className="press-button" onClick={() => setGridLimit(limit => limit + gridPageSize)}>Show {Math.min(gridPageSize, lane.games.length - gridLimit)} more</button></li>}
-            </ul>
+            </CoverRow>
           </section>
         );
       })}

@@ -1,24 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { action, errorMessage, releaseYear, type Game } from './api';
+import { action, errorMessage, releaseYear } from './api';
 import { CoverArt } from './cover';
+import { ignoreShortcut } from './keys';
+import type { Card, CompareNext as Next, CompareUndo as Undo, Outcome, Pair, Standings } from './queries';
+import { useTitle } from './use-title';
 import './compare.css';
-
-type Outcome = 'left' | 'right' | 'equal' | 'skip';
-type Card = Pick<Game, 'igdbId' | 'name' | 'coverUrl' | 'releaseDate' | 'genres' | 'platforms'>;
-interface Pair { left: Card; right: Card }
-interface Progress { votes: number; skips: number; ratedGames: number }
-interface Next extends Progress { pair: Pair | null; message: string | null }
-interface Undo extends Progress { undone: { outcome: Outcome; pair: Pair | null } | null }
-interface Standing {
-  rank: number;
-  igdbId: number;
-  name: string;
-  coverUrl: string | null;
-  userRating: number;
-  calibrated: number;
-  votes: number;
-}
-interface Standings extends Progress { games: Standing[] }
 
 const said: Record<Outcome, (pair: Pair) => string> = {
   left: ({ left, right }) => `${left.name} over ${right.name}`,
@@ -32,7 +18,7 @@ function Side({ card, side, disabled, onPick }: { card: Card; side: 'left' | 'ri
   return (
     <button type="button" className={`compare-side compare-${side}`} disabled={disabled} onClick={onPick}
       aria-label={`${card.name} was better`} aria-keyshortcuts={side === 'left' ? 'ArrowLeft' : 'ArrowRight'}>
-      <span className="compare-cover"><CoverArt game={card as Game} /></span>
+      <span className="compare-cover"><CoverArt game={card} /></span>
       <span className="compare-name">{card.name}</span>
       {meta && <span className="compare-meta">{meta}</span>}
       <span className="compare-pick"><kbd aria-hidden="true">{side === 'left' ? '←' : '→'}</kbd> This one</span>
@@ -63,6 +49,7 @@ function Movement({ standings }: { standings: Standings }) {
 }
 
 export function Compare() {
+  useTitle('Compare');
   const [next, setNext] = useState<Next>();
   const [error, setError] = useState<string>();
   const [busy, setBusy] = useState(false);
@@ -128,9 +115,7 @@ export function Compare() {
 
   useEffect(() => {
     function onKey(event: KeyboardEvent) {
-      if (event.defaultPrevented || event.repeat || event.altKey || event.metaKey
-        || document.querySelector('dialog[open]')
-        || (event.target instanceof HTMLElement && (event.target.isContentEditable || event.target.closest('input, select, textarea')))) return;
+      if (ignoreShortcut(event, { ctrl: true })) return;
       const key = event.key.toLowerCase();
       if (event.ctrlKey ? key === 'z' : key === 'u' || key === 'backspace') void undo();
       else if (event.ctrlKey) return;

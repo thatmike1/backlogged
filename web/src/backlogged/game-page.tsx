@@ -1,34 +1,21 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Link, useParams } from 'react-router-dom';
-import type { TastePick, TasteReason } from '../../../taste/index.mjs';
-import { action, errorMessage, releaseYear, statusLabel, type Entry, type Game, type LibraryFields } from './api';
-import { CoverArt } from './cover';
+import type { TasteReason } from '../../../taste/index.mjs';
+import { errorMessage, releaseYear, statusLabel, type Entry, type Game, type LibraryFields } from './api';
+import { Cover, CoverArt } from './cover';
+import { CoverRow } from './cover-row';
+import { GameLink } from './game-link';
+import { useLibrary } from './library';
+import { detailQuery, fitQuery, type DetailedGame, type Fit } from './queries';
+import { useTitle } from './use-title';
 import './game-page.css';
 
 interface GamePageProps {
-  entries: Entry[];
-  pending: ReadonlySet<number>;
   onRate: (game: Game, anchor: HTMLElement, forcedStatus?: 'played') => void;
-  onChange: (game: Game, fields: Partial<LibraryFields> | null) => Promise<boolean>;
 }
 
-interface DetailedGame extends Game {
-  developers?: string[];
-  franchises?: string[];
-}
-
-type FitReason = Omit<TasteReason, 'kind'> & { kind: TasteReason['kind'] | 'similarGames' };
-
-interface Fit {
-  game: DetailedGame | null;
-  reasons: FitReason[];
-  cautions: FitReason[];
-  confidence: TastePick<Game>['confidence'];
-  similar: DetailedGame[];
-  relatedLibraryIds: number[];
-  message: string | null;
-}
+type OnChange = (game: Game, fields: Partial<LibraryFields> | null) => Promise<boolean>;
 
 const reasonLabels: Record<TasteReason['kind'], string> = {
   genres: 'Genre',
@@ -49,10 +36,6 @@ function ratingTier(rating: number | null | undefined) {
   return { key: 'six', label: 'Below seven' };
 }
 
-function gamePath(id: number) {
-  return `/game/${id}`;
-}
-
 function wasRejected(entry: Entry) {
   return entry.status === 'skipped' || entry.status === 'dropped';
 }
@@ -62,7 +45,7 @@ function FitEvidence({ fit, isPending, isError, retry, entries, rated }: {
   isPending: boolean;
   isError: boolean;
   retry: () => void;
-  entries: Map<number, Entry>;
+  entries: ReadonlyMap<number, Entry>;
   rated: boolean;
 }) {
   if (rated && !fit?.reasons.length) return null;
@@ -85,11 +68,11 @@ function FitEvidence({ fit, isPending, isError, retry, entries, rated }: {
                 <li key={JSON.stringify([kind, feature, source.id])}>
                   {caution && <strong>Possible mismatch. </strong>}
                   {kind === 'similarGames' ? 'IGDB lists this as similar to' : `${reasonLabels[kind]} · ${feature}, shared with`}{' '}
-                  <Link to={gamePath(source.id)} className="game-page-source">
+                  <GameLink gameId={source.id} className="game-page-source">
                     {coverUrl && <img src={coverUrl} alt="" loading="lazy" decoding="async" />}
                     <span>{source.name}</span>
                     <strong><span className="sr-only">Your rating </span>{source.rating}<span className="sr-only"> out of 10</span></strong>
-                  </Link>
+                  </GameLink>
                 </li>
               );
             })}
@@ -142,21 +125,13 @@ function SimilarCoverLane({ entries, kind, title, recent }: {
   );
   return (
     <SimilarLane kind={kind} title={title} count={entries.length} actions={toggle}>
-      <ul className={`game-page-covers${expanded ? ' game-page-covers-expanded' : ''}`} id={listId} ref={list}>
-        {visible.map(({ game, status, userRating }) => (
-          <li key={game.igdbId}>
-            <Link className="game-page-cover-link" to={gamePath(game.igdbId)}>
-              <span className="cover-frame">
-                <CoverArt game={game} />
-                {status === 'skipped' || status === 'dropped' ? (
-                  <span className="cover-note">{status === 'skipped' ? 'Never' : 'Dropped'}</span>
-                ) : userRating != null && <span className="cover-rating"><span className="sr-only">Rated </span>{userRating}<span className="sr-only"> out of 10</span></span>}
-              </span>
-              <span className="cover-title">{game.name}</span>
-            </Link>
+      <CoverRow className={`game-page-covers${expanded ? ' game-page-covers-expanded' : ''}`} wrap={expanded} id={listId} ref={list} restoreId={`game-${kind}`}>
+        {visible.map(entry => (
+          <li key={entry.game.igdbId}>
+            <Cover game={entry.game} entry={entry} tag={wasRejected(entry) ? statusLabel[entry.status] : undefined} />
           </li>
         ))}
-      </ul>
+      </CoverRow>
     </SimilarLane>
   );
 }
@@ -174,22 +149,22 @@ function SimilarPick({ game, relationship, pending, onRate, onChange }: {
   relationship: string;
   pending: boolean;
   onRate: GamePageProps['onRate'];
-  onChange: GamePageProps['onChange'];
+  onChange: OnChange;
 }) {
   const year = releaseYear(game.releaseDate);
   return (
     <li className="game-page-pick">
       <div>
         <h4>
-          <Link to={gamePath(game.igdbId)}>
+          <GameLink gameId={game.igdbId}>
             <span className="game-page-pick-cover"><CoverArt game={game} /></span>
             {game.name}
-          </Link>{' '}
+          </GameLink>{' '}
           {year && <small>{year}</small>}
         </h4>
         {relationship && <p>{relationship}</p>}
         <div className="game-page-actions" role="group" aria-label={`Actions for ${game.name}`}>
-          <button type="button" className="press-button game-page-want" disabled={pending} onClick={() => void onChange(game, { status: 'wishlist' })}>Want it</button>
+          <button type="button" className="press-button primary-button" disabled={pending} onClick={() => void onChange(game, { status: 'wishlist' })}>Want it</button>
           <button type="button" className="press-button" disabled={pending} onClick={() => void onChange(game, { status: 'skipped' })}>Not for me</button>
           <button type="button" className="text-button" disabled={pending} onClick={event => onRate(game, event.currentTarget, 'played')}>Played it</button>
         </div>
@@ -198,33 +173,23 @@ function SimilarPick({ game, relationship, pending, onRate, onChange }: {
   );
 }
 
-export function GamePage({ entries, pending, onRate, onChange }: GamePageProps) {
+export function GamePage({ onRate }: GamePageProps) {
   const { igdbId } = useParams();
   const id = Number(igdbId);
+  const { byId: library, pending, change: onChange } = useLibrary();
   const [recentRelated, setRecentRelated] = useState<number[]>([]);
   const valid = /^\d+$/.test(igdbId ?? '') && Number.isSafeInteger(id) && id > 0;
-  const detail = useQuery({
-    queryKey: ['detail', id],
-    queryFn: ({ signal }) => action<{ game: DetailedGame }>('game.detail', { igdbId: id }, signal),
-    enabled: valid,
-    retry: false,
-  });
-  const fit = useQuery({
-    queryKey: ['fit', id],
-    queryFn: ({ signal }) => action<Fit>('discovery.fit', { igdbId: id }, signal),
-    enabled: valid,
-    retry: false,
-  });
+  const detail = useQuery({ ...detailQuery(id), enabled: valid });
+  const fit = useQuery({ ...fitQuery(id), enabled: valid });
 
   useEffect(() => {
-    window.scrollTo(0, 0);
     setRecentRelated([]);
   }, [id]);
 
-  const library = new Map(entries.map(entry => [entry.game.igdbId, entry]));
   const entry = library.get(id);
   const fitGame = fit.data?.game;
   const game = detail.data?.game ?? fitGame ?? entry?.game;
+  useTitle(game?.name ?? (valid && (detail.isPending || fit.isPending) ? undefined : 'Game not found'));
   if (!valid || !game) {
     const loading = valid && (detail.isPending || fit.isPending);
     return (
@@ -258,7 +223,7 @@ export function GamePage({ entries, pending, onRate, onChange }: GamePageProps) 
   const hasRelatedGames = saved.length + rejected.length + newGames.length > 0;
   const busy = pending.has(id);
   const remember = (game: Game) => setRecentRelated(previous => [game.igdbId, ...previous.filter(igdbId => igdbId !== game.igdbId)].slice(0, 12));
-  const changeRelated: GamePageProps['onChange'] = (game, fields) => {
+  const changeRelated: OnChange = (game, fields) => {
     remember(game);
     return onChange(game, fields);
   };

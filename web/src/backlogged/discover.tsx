@@ -1,49 +1,29 @@
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
-import { action, errorMessage, releaseYear, type Entry, type Game, type LibraryFields } from './api';
+import { errorMessage, releaseYear, type Entry, type Game, type LibraryFields } from './api';
 import { CoverArt } from './cover';
+import { GameLink } from './game-link';
+import { useLibrary } from './library';
+import { picksQuery, type Pick, type Reason } from './queries';
+import { useTitle } from './use-title';
 import './discover.css';
 
-interface Reason {
-  kind: string;
-  feature: string;
-  source: { id: number; name: string; rating: number };
-}
-
-interface Pick {
-  id: number;
-  game: Game;
-  reasons: Reason[];
-  cautions?: Reason[];
-  confidence: 'low' | 'moderate';
-  tasteScore: number;
-  reasonMessage: string | null;
-}
-
-interface Picks {
-  ranked: Pick[];
-  wildcard: Pick | null;
-  message: string | null;
-}
-
 interface DiscoverProps {
-  entries: Entry[];
-  pending: ReadonlySet<number>;
-  onChange: (game: Game, fields: Partial<LibraryFields>) => Promise<boolean>;
   onRate: (game: Game, anchor: HTMLElement, forcedStatus?: 'played') => void;
 }
 
 function Reference({ reason, library }: { reason: Reason; library: ReadonlyMap<number, Entry> }) {
   const { id, name, rating } = reason.source;
   const cover = library.get(id)?.game.coverUrl;
-  return <Link to={`/game/${id}`} className="reason-reference" aria-label={`${name}, your rating ${rating} out of 10`}>
+  return <GameLink gameId={id} className="reason-reference" aria-label={`${name}, your rating ${rating} out of 10`}>
     {cover && <img src={cover} alt="" loading="lazy" />}
     <span>{name}</span> <strong>{rating}</strong>
-  </Link>;
+  </GameLink>;
 }
 
-function PickCard({ pick, library, pending, onChange, onRate, featured = false }: Omit<DiscoverProps, 'entries' | 'pending'> & {
+function PickCard({ pick, library, pending, onChange, onRate, featured = false }: DiscoverProps & {
+  onChange: (game: Game, fields: Partial<LibraryFields>) => Promise<boolean>;
   pick: Pick;
   library: ReadonlyMap<number, Entry>;
   pending: boolean;
@@ -65,9 +45,9 @@ function PickCard({ pick, library, pending, onChange, onRate, featured = false }
   };
   const year = releaseYear(game.releaseDate);
   return <article className={`discovery-pick${featured ? ' discovery-pick-featured' : ''}`} aria-label={game.name}>
-    <Link className="discovery-cover" to={`/game/${game.igdbId}`} aria-label={`Details for ${game.name}`}><CoverArt game={game} /></Link>
+    <GameLink className="discovery-cover" gameId={game.igdbId} aria-label={`Details for ${game.name}`}><CoverArt game={game} /></GameLink>
     <div className="discovery-pick-body">
-      <h3><Link to={`/game/${game.igdbId}`}>{game.name}</Link>{year && <span className="metadata">{year}</span>}</h3>
+      <h3><GameLink gameId={game.igdbId}>{game.name}</GameLink>{year && <span className="metadata">{year}</span>}</h3>
       {game.genres.length > 0 && <p className="metadata">{game.genres.slice(0, 3).join(' · ')}</p>}
       <div className="pick-reasons">
         {reasonMessage && <p className="pick-fit-note">{reasonMessage}</p>}
@@ -87,17 +67,13 @@ function PickCard({ pick, library, pending, onChange, onRate, featured = false }
   </article>;
 }
 
-export function Discover({ entries, pending, onChange, onRate }: DiscoverProps) {
+export function Discover({ onRate }: DiscoverProps) {
+  useTitle('Discover');
+  const { entries, byId: library, pending, change: onChange } = useLibrary();
   const [wildcardsSeen, setWildcardsSeen] = useState<number[]>([]);
   const [showSmallPicks, setShowSmallPicks] = useState(false);
-  const library = new Map(entries.map(entry => [entry.game.igdbId, entry]));
   const waiting = entries.filter(entry => entry.status === 'backlog' || entry.status === 'wishlist');
-  const recommendations = useQuery({
-    queryKey: ['recommendations', wildcardsSeen],
-    queryFn: ({ signal }) => action<Picks>('discovery.get', { limit: 6, excludeIds: wildcardsSeen }, signal),
-    staleTime: 30_000,
-    retry: false,
-  });
+  const recommendations = useQuery(picksQuery(wildcardsSeen));
   const picks = recommendations.data?.ranked.filter(pick => !library.has(pick.id)) ?? [];
   const wildcard = recommendations.data?.wildcard;
   const leading = picks.slice(0, 4);
