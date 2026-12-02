@@ -79,8 +79,6 @@
 .reason-reference span { min-width: 0; overflow-wrap: anywhere; }
 .reason-reference strong { font-family: var(--display); padding: 1px 3px; border-radius: 3px; color: white; background: var(--ink); }
 .pick-choices { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 10px; margin-top: 13px; }
-.press-button.primary-button { background: var(--ink); color: white; box-shadow: none; }
-.press-button.primary-button:hover:not(:disabled) { background: #422e5e; color: white; }
 .played-it { font-size: .88rem; padding: 5px 2px; }
 .wildcard-deal { display: grid; justify-items: start; gap: 12px; align-self: start; border: 2px dashed var(--ink); padding: 20px; border-radius: 10px; }
 .discovery-footer { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 18px; padding: 14px clamp(13px, 1.9vw, 38px); color: var(--muted); font-size: .88rem; }
