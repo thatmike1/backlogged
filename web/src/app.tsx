@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, type ReactNode } from 'react';
 import { Link, Route, Routes, Navigate, RouterProvider, ScrollRestoration, createBrowserRouter } from 'react-router-dom';
 import { QueryClientProvider, useQueryClient, type QueryClient } from '@tanstack/react-query';
 import { LazyMotion, MotionConfig } from 'motion/react';
@@ -9,7 +9,8 @@ import { Recall } from './backlogged/recall';
 import { GamePage } from './backlogged/game-page';
 import { LibraryProvider, useLibrary } from './backlogged/library';
 import { prefetchPages } from './backlogged/queries';
-import { RateDialog, type RateTarget } from './backlogged/rate';
+import { ratingDemoRoute } from './backlogged/rating-dev';
+import { RatingPanelHost, useRatingPanel } from './backlogged/rating-popover';
 import { GameSearch } from './backlogged/search';
 import { LibraryCounts, LoadingShell, MainNav, Wordmark } from './backlogged/shell';
 import { Shelf } from './backlogged/shelf';
@@ -26,10 +27,10 @@ function NotFound() {
 function AppShell() {
   const library = useLibrary();
   const client = useQueryClient();
-  const [target, setTarget] = useState<RateTarget>();
+  const panel = useRatingPanel();
   const { query } = library;
-  const entry = target && library.byId.get(target.game.igdbId);
-  const onRate: Rate = (game, anchor, forcedStatus) => setTarget({ game, anchor, forcedStatus });
+  // pages that still take `onRate` open the one rating panel through it
+  const onRate: Rate = (game, anchor, forcedStatus) => panel.open(game, anchor, forcedStatus ? { initial: { status: forcedStatus } } : undefined);
   const ready = query.data !== undefined;
 
   // once the shelf is in, warm every page's first data while the browser is idle
@@ -54,16 +55,22 @@ function AppShell() {
       <Route path="/game/:igdbId" element={<GamePage onRate={onRate} />} />
       <Route path="/recall" element={<Recall onRate={onRate} />} />
       <Route path="/compare" element={<Compare />} />
+      {ratingDemoRoute}
       <Route path="*" element={<NotFound />} />
     </Routes>}
-    {target && <RateDialog key={target.game.igdbId} target={target} entry={entry} forcedStatus={target.forcedStatus} pending={library.pending.has(target.game.igdbId)} onClose={() => setTarget(undefined)} onSave={fields => library.change(target.game, fields)} />}
     <Toaster />
   </>;
 }
 
+// the one rating popover lives above the pages and writes through the library
+function Panels({ children }: { children: ReactNode }) {
+  const { entries, change } = useLibrary();
+  return <RatingPanelHost entries={entries} change={change}>{children}</RatingPanelHost>;
+}
+
 function Root() {
   return <LibraryProvider>
-    <AppShell />
+    <Panels><AppShell /></Panels>
     {/* back and forward restore the window's scroll; a new navigation starts at the top */}
     <ScrollRestoration />
   </LibraryProvider>;

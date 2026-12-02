@@ -38,8 +38,6 @@ export const notify = {
   },
 };
 
-// a modal <dialog> makes everything outside it inert, toasts included. while one is open the
-// toaster's container moves inside it (a DOM move, not a remount, so no toast is lost).
 function useToastHost() {
   const [host] = useState(() => {
     const element = document.createElement('div');
@@ -48,17 +46,7 @@ function useToastHost() {
   });
   useEffect(() => {
     document.body.append(host);
-    const place = () => {
-      const modal = [...document.querySelectorAll('dialog')].reverse().find(dialog => dialog.matches(':modal'));
-      const parent = modal ?? document.body;
-      if (host.parentElement !== parent) parent.append(host);
-    };
-    const observer = new MutationObserver(place);
-    observer.observe(document.body, { subtree: true, childList: true, attributeFilter: ['open'] });
-    return () => {
-      observer.disconnect();
-      host.remove();
-    };
+    return () => host.remove();
   }, [host]);
   return host;
 }
