@@ -10,10 +10,13 @@ import type {
   Category,
   RecommendationLog,
   GameStatus,
+  GameProgress,
   RecommendationResponse,
   LibraryFilters,
 } from "../types/index.js";
-import { additions, schema } from "./schema.js";
+import { additions, columnAdditions, schema } from "./schema.js";
+import { markBornShifted, shiftRatings } from "./rating-shift.js";
+import { isVibeRating } from "../scale.mjs";
 import { emptyMetadata, gameMetadata, type GameData } from "../types/index.js";
 
 const SEED_PATH = fileURLToPath(new URL("../../backlogged.db", import.meta.url));
@@ -69,6 +72,13 @@ export function getDb(path = process.env.BACKLOGGED_DB ?? DB_PATH): DatabaseSync
     }
     if (!hasMetadata()) transaction(db, () => db.exec(schema));
     db.exec(additions);
+    for (const { table, column, definition } of columnAdditions) {
+      const columns = db.prepare(`SELECT name FROM pragma_table_info('${table}')`).all();
+      if (!columns.some(({ name }) => name === column)) db.exec(`ALTER TABLE ${table} ADD COLUMN ${definition}`);
+    }
+    // a new database is born on the new rating scale; an existing one moves down a point once (see rating-shift.ts)
+    if (!hasGames || filename === ":memory:") markBornShifted(db);
+    else shiftRatings(db, filename);
     return db;
   } catch (error) {
     db.close();
@@ -116,6 +126,7 @@ function rowToLibraryEntry(row: Record<string, unknown>): LibraryEntry {
     status: row.status as GameStatus,
     userRating: row.user_rating as number | null,
     notes: row.notes as string | null,
+    progress: (row.progress ?? null) as GameProgress | null,
     hoursPlayed: row.hours_played as number | null,
     completedAt: row.completed_at as string | null,
     startedAt: row.started_at as string | null,
@@ -233,14 +244,15 @@ export function addToLibrary(
   db: DatabaseSync,
   gameId: number,
   status: GameStatus,
-  options?: Partial<Pick<LibraryEntry, "userRating" | "notes" | "hoursPlayed">>,
+  options?: Partial<Pick<LibraryEntry, "userRating" | "notes" | "progress" | "hoursPlayed">>,
 ): number {
   const row = db.prepare(`
-    INSERT INTO library (game_id, status, user_rating, notes, hours_played)
-    VALUES (?, ?, ?, ?, ?)
+    INSERT INTO library (game_id, status, user_rating, notes, progress, hours_played)
+    VALUES (?, ?, ?, ?, ?, ?)
     ON CONFLICT(game_id) DO NOTHING
     RETURNING id
-  `).get(gameId, status, options?.userRating ?? null, options?.notes ?? null, options?.hoursPlayed ?? null);
+  `).get(gameId, status, options?.userRating ?? null, options?.notes ?? null, options?.progress ?? null,
+    options?.hoursPlayed ?? null);
   const id = row?.id ?? getLibraryEntry(db, gameId)?.id;
   if (typeof id !== "number") throw new Error("Library entry was not saved.");
   return id;
@@ -258,6 +270,7 @@ export function updateLibraryEntry(
       | "status"
       | "userRating"
       | "notes"
+      | "progress"
       | "hoursPlayed"
       | "completedAt"
       | "startedAt"
@@ -278,6 +291,10 @@ export function updateLibraryEntry(
   if (updates.notes !== undefined) {
     fields.push("notes = ?");
     values.push(updates.notes);
+  }
+  if (updates.progress !== undefined) {
+    fields.push("progress = ?");
+    values.push(updates.progress);
   }
   if (updates.hoursPlayed !== undefined) {
     fields.push("hours_played = ?");
@@ -311,17 +328,19 @@ export function removeFromLibrary(db: DatabaseSync, gameId: number): boolean {
   return Number(stmt.run(gameId).changes) > 0;
 }
 
-export type LibraryRowSnapshot = Omit<LibraryEntry, "gameId" | "createdAt" | "updatedAt"> & {
+export type LibraryRowSnapshot = Omit<LibraryEntry, "gameId" | "createdAt" | "updatedAt" | "progress"> & {
+  /** absent in snapshots from clients older than the field; restored as null */
+  progress?: GameProgress | null;
   createdAt: string | null;
   updatedAt: string | null;
 };
 
 export function restoreLibraryEntry(db: DatabaseSync, gameId: number, entry: LibraryRowSnapshot): boolean {
   const restored = db.prepare(`
-    INSERT INTO library (id, game_id, status, user_rating, notes, hours_played, started_at, completed_at, created_at, updated_at)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    INSERT INTO library (id, game_id, status, user_rating, notes, progress, hours_played, started_at, completed_at, created_at, updated_at)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     ON CONFLICT DO NOTHING
-  `).run(entry.id, gameId, entry.status, entry.userRating, entry.notes, entry.hoursPlayed,
+  `).run(entry.id, gameId, entry.status, entry.userRating, entry.notes, entry.progress ?? null, entry.hoursPlayed,
     entry.startedAt, entry.completedAt, entry.createdAt, entry.updatedAt);
   return Number(restored.changes) > 0;
 }
@@ -403,7 +422,8 @@ export function getLibrary(
       }),
       categories: categoriesByGame.get(entry.gameId) ?? [],
     };
-  }).filter(({ game, categories }) =>
+  }).filter(({ game, categories, status, userRating }) =>
+    (!filters?.vibe || isVibeRating({ status, userRating })) &&
     (!filters?.genres?.length || filters.genres.some((genre) => game.genres.includes(genre))) &&
     (!filters?.categories?.length || filters.categories.some((name) => categories.some((category) => category.name === name)))
   );

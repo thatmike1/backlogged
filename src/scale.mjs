@@ -27,6 +27,10 @@ export const NEUTRAL_RATING = 6.5;
 export const FAVORITE_RATING = 7;
 /** from here up a game is in the canon, which leads Discover (10 on the old scale) */
 export const CANON_RATING = 9;
+/** the taste eval's favourites to find: played games rated here or higher, the "Loved it" tier up (9 on the old scale) */
+export const LOVED_RATING = 8;
+/** the taste eval's misses: played or dropped games rated here or lower (6 on the old scale) */
+export const LOW_RATING = 5;
 
 export const statuses = ['backlog', 'playing', 'played', 'dropped', 'wishlist', 'skipped'];
 

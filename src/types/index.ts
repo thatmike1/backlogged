@@ -3,6 +3,10 @@ import { z } from "zod";
 export const gameStatus = z.enum(["backlog", "playing", "played", "dropped", "wishlist", "skipped"]);
 export type GameStatus = z.infer<typeof gameStatus>;
 
+/** how far he got, beside the status; the steps are `progressSteps` in src/scale.mjs */
+export const gameProgress = z.enum(["tried", "abandoned", "drifted", "finished", "replayed"]);
+export type GameProgress = z.infer<typeof gameProgress>;
+
 export const recommendationResponse = z.enum(["accepted", "rejected", "played", "maybe_later"]);
 export type RecommendationResponse = z.infer<typeof recommendationResponse>;
 
@@ -74,6 +78,7 @@ export interface LibraryEntry {
   status: GameStatus;
   userRating: number | null;
   notes: string | null;
+  progress: GameProgress | null;
   hoursPlayed: number | null;
   completedAt: string | null;
   startedAt: string | null;
@@ -127,6 +132,8 @@ export interface LibraryFilters {
   status?: GameStatus;
   minRating?: number;
   maxRating?: number;
+  /** only vibe ratings: a score on a game he has not played (`isVibeRating` in src/scale.mjs) */
+  vibe?: boolean;
   genres?: string[];
   categories?: string[];
   search?: string;

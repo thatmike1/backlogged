@@ -3,7 +3,7 @@ import { ActionError, createRegistry, defineAction } from "oneset";
 import { z } from "zod";
 import * as db from "./db/index.js";
 import * as igdb from "./services/igdb.js";
-import { emptyMetadata, gameStatus, recommendationResponse, type GameData } from "./types/index.js";
+import { emptyMetadata, gameProgress, gameStatus, recommendationResponse, type GameData } from "./types/index.js";
 
 const igdbId = z.number().int().positive().describe("IGDB game ID");
 const idInput = z.strictObject({ igdbId });
@@ -12,10 +12,13 @@ const libraryFields = z.strictObject({
   status: gameStatus,
   userRating: rating.nullable(),
   notes: z.string().max(20_000).nullable(),
+  progress: gameProgress.nullable(),
   hoursPlayed: z.number().nonnegative().nullable(),
 });
 const libraryInput = idInput.extend(libraryFields.partial().shape);
 const librarySnapshot = libraryFields.extend({
+  // snapshots taken by clients from before the field carry no progress; it restores as null
+  progress: gameProgress.nullable().optional(),
   id: z.number().int().positive(),
   startedAt: z.string().nullable(),
   completedAt: z.string().nullable(),
@@ -66,12 +69,13 @@ export function createBackloggedRegistry(
     defineAction({
       name: "library.list",
       area: "library",
-      summary: "Read the game library. Filter by status, rating range, title, genres or category names.",
+      summary: "Read the game library. Filter by status, rating range, vibe ratings, title, genres or category names.",
       mutates: false,
       input: z.strictObject({
         status: gameStatus.optional(),
         minRating: rating.optional(),
         maxRating: rating.optional(),
+        vibe: z.boolean().optional().describe("true keeps only vibe ratings: scores on games he has not played"),
         genres: z.array(query).max(30).optional(),
         categories: z.array(query).max(30).optional(),
         search: query.optional(),
@@ -97,7 +101,7 @@ export function createBackloggedRegistry(
     defineAction({
       name: "library.update",
       area: "library",
-      summary: "Edit a library entry. Omit fields to keep them. Null clears the user rating, notes or hours.",
+      summary: "Edit a library entry. Omit fields to keep them. Null clears the user rating, notes, progress or hours.",
       mutates: true,
       input: libraryInput.extend({ expected }),
       run: ({ igdbId: gameId, expected: expectedEntry, ...updates }) => db.transaction(store, () => {

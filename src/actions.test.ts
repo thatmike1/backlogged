@@ -101,6 +101,55 @@ test("undoing removal restores the exact entry including dates and refuses to re
   await assert.rejects(action("library.restore", { ...id, snapshot }), hasError("library_changed"));
 });
 
+test("progress goes wherever notes go: add, update, expected, remove and restore", async (t) => {
+  const { store, action } = fixture();
+  t.after(() => store.close());
+  const id = { igdbId: game.igdbId };
+  await assert.rejects(action("library.add", { ...id, progress: "beaten" }), hasError("invalid_input"));
+  const added = z.object({ id: z.number() }).parse(
+    await action("library.add", { ...id, status: "played", userRating: 8, progress: "finished" }));
+  assert.partialDeepStrictEqual(await action("library.list"), [{ progress: "finished" }]);
+  // the server stores the step as given; pairing it with a status is the page's job
+  assert.partialDeepStrictEqual(await action("library.update", { ...id, progress: "drifted" }),
+    { status: "played", progress: "drifted", userRating: 8 });
+  assert.partialDeepStrictEqual(await action("library.update", { ...id, notes: "kept" }), { progress: "drifted" });
+  await assert.rejects(action("library.update", { ...id, progress: null, expected: { id: added.id, progress: "finished" } }),
+    hasError("library_changed"));
+  const cleared = await action("library.update", { ...id, progress: null, expected: { id: added.id, progress: "drifted" } });
+  assert.partialDeepStrictEqual(cleared, { progress: null, notes: "kept" });
+  await action("library.update", { ...id, progress: "replayed" });
+
+  const before = await action("library.list");
+  const { snapshot } = z.object({ snapshot: z.looseObject({ id: z.number(), progress: z.string() }) }).parse(
+    await action("library.remove", { ...id, expected: { progress: "replayed" }, returnSnapshot: true }),
+  );
+  assert.equal(snapshot.progress, "replayed");
+  await action("library.restore", { ...id, snapshot });
+  assert.deepEqual(await action("library.list"), before);
+
+  // a snapshot from a client older than the field still restores, with no progress
+  const { snapshot: old } = z.object({ snapshot: z.looseObject({ id: z.number() }) }).parse(
+    await action("library.remove", { ...id, returnSnapshot: true }));
+  const { progress: _progress, ...withoutProgress } = old;
+  assert.partialDeepStrictEqual(await action("library.restore", { ...id, snapshot: withoutProgress }),
+    { progress: null, userRating: 8, notes: "kept" });
+});
+
+test("the vibe filter keeps only ratings on games he has not played", async (t) => {
+  const { store, action } = fixture();
+  t.after(() => store.close());
+  const ids = [11, 12, 13, 14, 15];
+  for (const igdbId of ids) upsertGame(store, { ...game, igdbId, slug: `game-${igdbId}`, name: `Game ${igdbId}` });
+  await action("library.add", { igdbId: 11, status: "played", userRating: 8 });
+  await action("library.add", { igdbId: 12, status: "wishlist", userRating: 7 });
+  await action("library.add", { igdbId: 13, status: "backlog", userRating: 6 });
+  await action("library.add", { igdbId: 14, status: "backlog" });
+  await action("library.add", { igdbId: 15, status: "dropped", userRating: 4 });
+  const vibe = z.array(z.object({ game: z.object({ igdbId: z.number() }) })).parse(await action("library.list", { vibe: true }));
+  assert.deepEqual(vibe.map(({ game }) => game.igdbId).sort(), [12, 13]);
+  assert.equal(z.array(z.unknown()).parse(await action("library.list", { vibe: false })).length, 5);
+});
+
 test("backfill enriches cached games and leaves personal library fields intact", async (t) => {
   const { store, action } = fixture();
   t.after(() => store.close());
@@ -164,6 +213,7 @@ test("opening a pre-metadata database makes a readable backup and rejects the se
   t.after(() => backup.close());
   assert.equal(backup.prepare("SELECT 1 FROM sqlite_schema WHERE name = 'game_metadata'").get(), undefined);
   assert.equal(migrated.prepare("SELECT 1 FROM sqlite_schema WHERE name = 'game_metadata'").get()?.["1"], 1);
+  assert.equal(migrated.prepare("SELECT count(*) AS n FROM library WHERE progress IS NOT NULL").get()?.n, 0);
   assert.deepEqual(
     migrated.prepare("SELECT game_id, status, user_rating, notes, hours_played FROM library ORDER BY id").all(),
     backup.prepare("SELECT game_id, status, user_rating, notes, hours_played FROM library ORDER BY id").all(),

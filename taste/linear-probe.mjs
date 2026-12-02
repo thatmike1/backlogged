@@ -4,6 +4,7 @@ import { resolve } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { fileURLToPath } from 'node:url';
 import { assignFolds, metrics } from './eval.mjs';
+import { LOVED_RATING, LOW_RATING } from '../src/scale.mjs';
 import { fitTaste, qualityPrior, rankGames } from './index.mjs';
 import { assignFranchiseFolds, franchiseGroups } from './robustness.mjs';
 
@@ -30,8 +31,8 @@ const sha256 = value => createHash('sha256').update(value).digest('hex');
 
 function labelGroup({ status, userRating }) {
   if (status === 'skipped') return 'skipped';
-  if (status === 'played' && userRating >= 9) return 'favorite';
-  if (Number.isFinite(userRating) && userRating <= 6) {
+  if (status === 'played' && userRating >= LOVED_RATING) return 'favorite';
+  if (Number.isFinite(userRating) && userRating <= LOW_RATING) {
     if (status === 'played') return 'low-played';
     if (status === 'dropped') return 'low-dropped';
   }

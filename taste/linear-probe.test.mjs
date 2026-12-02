@@ -6,10 +6,10 @@ import { fitLinearProbe, loadLibrary } from './linear-probe.mjs';
 const row = (igdbId, status, userRating, fields) => ({ status, userRating, game: { igdbId, ...fields } });
 
 const train = [
-  row(1, 'played', 9, { genres: ['Puzzle', 'Single occurrence'], summary: 'Arcade clockwork mystery' }),
-  row(2, 'played', 10, { genres: [{ name: ' Ｐｕｚｚｌｅ ' }], storyline: 'Mystery clockwork' }),
+  row(1, 'played', 8, { genres: ['Puzzle', 'Single occurrence'], summary: 'Arcade clockwork mystery' }),
+  row(2, 'played', 9, { genres: [{ name: ' Ｐｕｚｚｌｅ ' }], storyline: 'Mystery clockwork' }),
   row(3, 'skipped', null, { genres: ['Sports'], summary: 'Championship stadium' }),
-  row(4, 'played', 5, { genres: ['Sports'], summary: 'Stadium championship' }),
+  row(4, 'played', 4, { genres: ['Sports'], summary: 'Stadium championship' }),
 ];
 
 test('ridge learns a ranking and fits identically when training rows or metadata lists are reordered', () => {
@@ -36,7 +36,7 @@ test('excluded labels, private fields, singleton features and held-out terms can
     },
   }));
   poisoned.push(row(5, 'wishlist', null, { genres: ['Single occurrence', 'Unlabeled'], summary: 'secretmarker' }));
-  poisoned.push(row(6, 'played', 8, { genres: ['Unlabeled'], summary: 'secretmarker' }));
+  poisoned.push(row(6, 'played', 7, { genres: ['Unlabeled'], summary: 'secretmarker' }));
   const probe = fitLinearProbe(poisoned);
   assert.deepEqual(probe.vocabulary, original.vocabulary);
   const known = { genres: ['Puzzle'], summary: 'Clockwork' };
@@ -54,7 +54,7 @@ test('text vocabulary has a deterministic cap and counts a term once per game', 
   const common = Array.from({ length: 520 }, (_, index) =>
     'term' + String.fromCharCode(97 + Math.floor(index / 26), 97 + index % 26));
   const vocabulary = fitLinearProbe([
-    row(1, 'played', 9, { summary: [...common, 'singleton', 'singleton'].join(' '), storyline: 'singleton' }),
+    row(1, 'played', 8, { summary: [...common, 'singleton', 'singleton'].join(' '), storyline: 'singleton' }),
     row(2, 'skipped', null, { summary: common.toReversed().join(' ') }),
   ]).vocabulary;
   assert.deepEqual(vocabulary, common.slice(0, 512).map(word => `text:${word}`));
@@ -72,7 +72,7 @@ test('snapshot uses seed labels and only explicitly selected public cache fields
     seed.exec(`
       CREATE TABLE library (game_id INTEGER, status TEXT, user_rating INTEGER, notes TEXT);
       INSERT INTO games (id, igdb_id, name) VALUES (10, 1, 'Seed'), (20, 2, 'Fallback');
-      INSERT INTO library VALUES (10, 'played', 9, 'private'), (20, 'skipped', NULL, 'private');
+      INSERT INTO library VALUES (10, 'played', 8, 'private'), (20, 'skipped', NULL, 'private');
     `);
     cache.exec(gamesTable);
     cache.exec(`
@@ -87,7 +87,7 @@ test('snapshot uses seed labels and only explicitly selected public cache fields
     assert.deepEqual([cacheRows, metadataRows], [1, 1]);
     assert.deepEqual(library.map(({ status, userRating, game }) =>
       [status, userRating, game.igdbId, game.name, game.franchises]), [
-      ['played', 9, 1, 'Cache', ['Public']],
+      ['played', 8, 1, 'Cache', ['Public']],
       ['skipped', null, 2, 'Fallback', []],
     ]);
     assert.ok(library.every(({ game }) => !Object.hasOwn(game, 'notes') && !Object.hasOwn(game, 'userRating')));
