@@ -110,7 +110,8 @@ function problem(games: readonly Rated[], votes: readonly Vote[]): Problem & { i
   return { n: ids.length, ids, prior: Float64Array.from(games, ({ rating }) => rating), pairs };
 }
 
-export function fit(games: readonly Rated[], votes: readonly Vote[]): Fit {
+/** `strengthsOnly` skips the covariance (an n x n inverse) for callers that read only the means */
+export function fit(games: readonly Rated[], votes: readonly Vote[], strengthsOnly = false): Fit {
   const setup = problem(games, votes);
   const { n, ids, prior } = setup;
   let mean = Float64Array.from(prior);
@@ -151,7 +152,7 @@ export function fit(games: readonly Rated[], votes: readonly Vote[]): Fit {
     atMode = cholesky(hessian, n);
   }
   // covariance at the accepted mode, not at the last iterate before it
-  return { ids, ratings: prior, mean, covariance: invertWith(atMode, n) };
+  return { ids, ratings: prior, mean, covariance: strengthsOnly ? new Float64Array(0) : invertWith(atMode, n) };
 }
 
 /** largest absolute entry; NaN if any entry is NaN */
@@ -245,7 +246,7 @@ export function nextPair(
   const gapAfter = (at: number, i: number, j: number) => {
     if (!refits.has(at)) {
       const decided = history.slice(0, at + 1).flatMap(({ left, right, outcome }) => outcome === "skip" ? [] : [{ left, right, outcome }]);
-      refits.set(at, fit(games, decided));
+      refits.set(at, fit(games, decided, true));
     }
     const { mean: then } = refits.get(at)!;
     return then[i]! - then[j]!;
