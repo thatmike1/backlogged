@@ -196,10 +196,28 @@ export function prefetchRoute(client: QueryClient, path: string) {
   if (pathname === '/compare') void client.prefetchQuery(compareNextQuery());
 }
 
+/**
+ * the game pages behind Discover's first picks. a cold fit takes about a second, longer than a hover
+ * lasts, so these are warmed ahead, two at a time to keep the server's IGDB lookups polite.
+ */
+export async function prefetchPickPages(client: QueryClient, limit = 7) {
+  const picks = await client.fetchQuery(picksQuery()).catch(() => undefined);
+  if (!picks) return;
+  const ids = [...picks.ranked, ...(picks.wildcard ? [picks.wildcard] : [])].slice(0, limit).map(pick => pick.id);
+  const next = async (): Promise<void> => {
+    const id = ids.shift();
+    if (id === undefined) return;
+    await Promise.allSettled([client.prefetchQuery(detailQuery(id)), client.prefetchQuery(fitQuery(id))]);
+    return next();
+  };
+  await Promise.all([next(), next()]);
+}
+
 /** every page's first data, once the browser is idle, so switching tabs paints at once */
 export function prefetchPages(client: QueryClient) {
   const run = () => {
     for (const path of ['/', '/recall', '/recall?queue=unrated', '/compare']) prefetchRoute(client, path);
+    void prefetchPickPages(client);
   };
   if (typeof window.requestIdleCallback === 'function') {
     const handle = window.requestIdleCallback(run, { timeout: 3000 });
