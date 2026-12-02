@@ -146,3 +146,15 @@
   .recall-tier-covers { padding-block: 12px 16px; }
   .recall-tier-covers > li { width: 50px; }
 }
+
+.recall-header { display: grid; grid-template-columns: auto 1fr; align-items: center; gap: 10px 18px; width: 100%; }
+.recall-header p { grid-column: 1 / -1; }
+.recall-queues { display: flex; width: fit-content; overflow: hidden; border: 2px solid var(--ink); border-radius: 8px; background: white; }
+.recall-queues a { padding: 5px 12px; text-decoration: none; font-size: .9rem; font-weight: 700; }
+.recall-queues a+a { border-left: 2px solid var(--ink); }
+.recall-queues a:hover { background: var(--lilac); color: var(--ink); }
+.recall-queues a[aria-current] { color: white; background: var(--ink); }
+.recall-status { margin-bottom: 8px; font-size: .92rem; }
+.recall-context { max-width: 48ch; margin-bottom: 12px; padding: 6px 10px; border-left: 3px solid var(--ink); background: var(--paper); font-size: .9rem; line-height: 1.4; overflow-wrap: anywhere; }
+.recall-actions .press-button[aria-pressed='true'] { background: var(--ink); color: white; }
+.recall-actions .press-button[aria-pressed='true'] kbd { color: var(--lilac); }

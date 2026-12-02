@@ -1,6 +1,8 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { Link, useSearchParams } from 'react-router-dom';
 import { action, errorMessage, releaseYear, type Entry, type Game, type LibraryFields } from './api';
 import { CoverArt, CoverButton } from './cover';
+import { UnratedDeck } from './unrated';
 import './recall.css';
 
 interface RecallProps {
@@ -10,13 +12,16 @@ interface RecallProps {
   onRate: (game: Game, anchor: HTMLElement) => void;
 }
 
-type Selection = { mode: 'favorites' } | { mode: 'year'; year: number } | { mode: 'genre'; genre: string };
+type Selection = { mode: 'recommended' } | { mode: 'favorites' } | { mode: 'year'; year: number } | { mode: 'genre'; genre: string };
+type RecallGame = Game & { recommendation?: { id: number; context: string | null } };
+type Answer = 'played' | 'wishlist' | 'skipped' | 'pass';
+const responseFor = { played: 'played', wishlist: 'accepted', skipped: 'rejected', pass: 'maybe_later' } as const;
 interface BatchRequest {
   selection: Selection;
   excludeIds: number[];
 }
 interface BatchResponse {
-  games: Game[];
+  games: RecallGame[];
   message: string | null;
 }
 type BatchResult = { request: BatchRequest } & (
@@ -25,8 +30,8 @@ type BatchResult = { request: BatchRequest } & (
 
 const currentYear = new Date().getUTCFullYear();
 const maxExclusions = 500;
-const scores = Array.from({ length: 10 }, (_, index) => index + 1);
-const tiers = [
+export const scores = Array.from({ length: 10 }, (_, index) => index + 1);
+export const tiers = [
   { key: 'ten', score: 10, label: 'The canon' },
   { key: 'nine', score: 9, label: 'Would replay' },
   { key: 'eight', score: 8, label: 'Really good' },
@@ -34,6 +39,7 @@ const tiers = [
   { key: 'six', score: 6, label: 'And below' },
 ];
 const choices = [
+  { mode: 'recommended', label: 'Suggested to you' },
   { mode: 'favorites', label: 'Near favorites' },
   { mode: 'year', label: 'By year' },
   { mode: 'genre', label: 'By genre' },
@@ -42,11 +48,11 @@ const choices = [
 // keep exclusions across route visits in this page session.
 const seenGames = new Set<number>();
 
-function tierFor(score: number) {
+export function tierFor(score: number) {
   return tiers.find(tier => score >= tier.score)?.key ?? 'six';
 }
 
-function TierPreview({ entries, batchIds, onRate }: Pick<RecallProps, 'entries' | 'onRate'> & { batchIds: ReadonlySet<number> }) {
+export function TierPreview({ entries, batchIds, onRate }: Pick<RecallProps, 'entries' | 'onRate'> & { batchIds: ReadonlySet<number> }) {
   const rated = entries.flatMap(entry => entry.status === 'played' && entry.userRating !== null
     ? [{ ...entry, userRating: entry.userRating }]
     : []);
@@ -86,26 +92,51 @@ function TierPreview({ entries, batchIds, onRate }: Pick<RecallProps, 'entries' 
   );
 }
 
-export function Recall({ entries, pending, onChange, onRate }: RecallProps) {
-  const [mode, setMode] = useState<Selection['mode']>('favorites');
+export function RecallHeader({ queue, children }: { queue: 'discover' | 'unrated'; children: ReactNode }) {
+  return <header className="recall-header">
+    <h1 id="recall-title">Recall</h1>
+    <nav className="recall-queues" aria-label="Recall queues">
+      <Link to="/recall" aria-current={queue === 'discover' ? 'page' : undefined}>Discover</Link>
+      <Link to="/recall?queue=unrated" aria-current={queue === 'unrated' ? 'page' : undefined}>Unrated</Link>
+    </nav>
+    <p>{children}</p>
+  </header>;
+}
+
+export function Recall(props: RecallProps) {
+  const [params] = useSearchParams();
+  return params.get('queue') === 'unrated' ? <UnratedDeck {...props} /> : <DiscoverDeck {...props} />;
+}
+
+function DiscoverDeck({ entries, pending, onChange, onRate }: RecallProps) {
+  const [mode, setMode] = useState<Selection['mode']>('recommended');
   const [year, setYear] = useState('2015');
   const [genre, setGenre] = useState('');
-  const [request, setRequest] = useState<BatchRequest>(() => ({ selection: { mode: 'favorites' }, excludeIds: [...seenGames].slice(-maxExclusions) }));
+  const [request, setRequest] = useState<BatchRequest>(() => ({ selection: { mode: 'recommended' }, excludeIds: [...seenGames].slice(-maxExclusions) }));
   const [result, setResult] = useState<BatchResult>();
   const [passed, setPassed] = useState<ReadonlySet<number>>(() => new Set());
   const [halfFor, setHalfFor] = useState<number>();
   const [shortcuts, setShortcuts] = useState(true);
   const [saveError, setSaveError] = useState<string>();
   const saving = useRef(new Set<number>());
+  // the first visit opens on open suggestions and falls back to favorites when none are waiting
+  const opening = useRef(true);
 
   useEffect(() => {
     const controller = new AbortController();
     const { selection, excludeIds } = request;
     void action<BatchResponse>('recall.batch', { ...selection, limit: 12, excludeIds }, controller.signal).then(batch => {
       if (controller.signal.aborted) return;
-      const unique = new Map<number, Game>();
+      const unique = new Map<number, RecallGame>();
       for (const game of batch.games) {
         if (!seenGames.has(game.igdbId) && !unique.has(game.igdbId)) unique.set(game.igdbId, game);
+      }
+      const first = opening.current;
+      opening.current = false;
+      if (first && selection.mode === 'recommended' && !unique.size) {
+        setMode('favorites');
+        setRequest({ selection: { mode: 'favorites' }, excludeIds });
+        return;
       }
       setResult({ request, kind: 'loaded', batch: { ...batch, games: [...unique.values()] } });
     }).catch(error => {
@@ -129,7 +160,7 @@ export function Recall({ entries, pending, onChange, onRate }: RecallProps) {
     if (entry?.status === 'played' && entry.userRating !== null) {
       return [{ game, label: String(entry.userRating), color: tierFor(entry.userRating) }];
     }
-    if (entry) return [{ game, label: entry.status === 'wishlist' ? 'Want it' : entry.status === 'skipped' ? 'Not for me' : 'Saved', color: entry.status }];
+    if (entry) return [{ game, label: entry.status === 'wishlist' ? 'Want it' : entry.status === 'skipped' ? 'Not for me' : entry.status === 'played' ? 'Played' : 'Saved', color: entry.status }];
     return passed.has(game.igdbId) ? [{ game, label: 'Haven’t played', color: 'passed' }] : [];
   });
   const ratedCount = games.filter(game => {
@@ -151,18 +182,25 @@ export function Recall({ entries, pending, onChange, onRate }: RecallProps) {
 
   function chooseMode(next: Selection['mode']) {
     setMode(next);
-    if (next === 'favorites' && request.selection.mode !== 'favorites') load({ mode: 'favorites' });
+    if ((next === 'favorites' || next === 'recommended') && request.selection.mode !== next) load({ mode: next });
   }
 
-  function pass(game: Game) {
+  // an answer to a logged suggestion closes it, so the Suggested queue only holds open ones
+  function respond(game: RecallGame, answer: Answer) {
+    if (!game.recommendation) return;
+    void action('recommendation.respond', { id: game.recommendation.id, response: responseFor[answer] }).catch(error => setSaveError(errorMessage(error)));
+  }
+
+  function pass(game: RecallGame) {
     if (pending.has(game.igdbId) || saving.current.has(game.igdbId)) return;
     seenGames.add(game.igdbId);
     setPassed(previous => new Set(previous).add(game.igdbId));
     setHalfFor(undefined);
     setSaveError(undefined);
+    respond(game, 'pass');
   }
 
-  async function save(game: Game, status: 'played' | 'wishlist' | 'skipped', userRating: number | null = null) {
+  async function save(game: RecallGame, status: 'played' | 'wishlist' | 'skipped', userRating: number | null = null) {
     const id = game.igdbId;
     if (pending.has(id) || saving.current.has(id)) return;
     saving.current.add(id);
@@ -170,7 +208,7 @@ export function Recall({ entries, pending, onChange, onRate }: RecallProps) {
     setHalfFor(undefined);
     setSaveError(undefined);
     try {
-      await onChange(game, { status, userRating });
+      if (await onChange(game, { status, userRating })) respond(game, status);
     } catch (error) {
       setSaveError(errorMessage(error));
     } finally {
@@ -190,6 +228,7 @@ export function Recall({ entries, pending, onChange, onRate }: RecallProps) {
         const value = Number(key) || 10;
         void save(game, 'played', value + (half && value < 10 ? 0.5 : 0));
       } else if (key === 'n') pass(game);
+      else if (key === 'p') void save(game, 'played');
       else if (key === 'x') void save(game, 'skipped');
       else if (key === 'w') void save(game, 'wishlist');
       else if (key === '.') setHalfFor(half ? undefined : game.igdbId);
@@ -203,10 +242,7 @@ export function Recall({ entries, pending, onChange, onRate }: RecallProps) {
   return (
     <main className="recall" id="main-content">
       <section className="recall-deck" aria-labelledby="recall-title">
-        <header>
-          <h1 id="recall-title">Recall</h1>
-          <p>Have you played these? Tap a number to rate the game and move to the next card.</p>
-        </header>
+        <RecallHeader queue="discover">Games not on your shelf yet. Played it? Tap a number, or keep it unrated. Suggestions you haven’t answered come first.</RecallHeader>
         <div className="recall-batches" role="group" aria-label="Find a batch">
           {choices.map(choice => <button key={choice.mode} type="button" className="recall-batch-choice" aria-pressed={mode === choice.mode} onClick={() => chooseMode(choice.mode)}>{choice.label}</button>)}
           {mode === 'favorites' && <button className="recall-batch-choice" type="button" disabled={loading} onClick={() => load({ mode: 'favorites' })}>New batch</button>}
@@ -247,6 +283,7 @@ export function Recall({ entries, pending, onChange, onRate }: RecallProps) {
               <div>
                 <h2 id="recall-game-title" aria-live="polite">{active.name}</h2>
                 <p className="recall-game-meta">{[releaseYear(active.releaseDate), active.genres.slice(0, 2).join(', '), active.platforms.slice(0, 3).join(', ')].filter(Boolean).join(' · ')}</p>
+                {active.recommendation?.context && <p className="recall-context">{active.recommendation.context}</p>}
                 <p className="recall-ask">Played it? How was it?</p>
               </div>
             </article>
@@ -261,6 +298,7 @@ export function Recall({ entries, pending, onChange, onRate }: RecallProps) {
                 })}
               </div>
               <div className="recall-actions">
+                <button className="press-button" type="button" disabled={locked} aria-keyshortcuts={shortcuts ? 'P' : undefined} onClick={() => void save(active, 'played')}>Played, no score {shortcuts && <kbd aria-hidden="true">P</kbd>}</button>
                 <button className="press-button" type="button" disabled={locked} aria-keyshortcuts={shortcuts ? 'N' : undefined} onClick={() => pass(active)}>Haven’t played {shortcuts && <kbd aria-hidden="true">N</kbd>}</button>
                 <button className="press-button" type="button" disabled={locked} aria-keyshortcuts={shortcuts ? 'X' : undefined} onClick={() => void save(active, 'skipped')}>Not for me {shortcuts && <kbd aria-hidden="true">X</kbd>}</button>
                 <button className="press-button" type="button" disabled={locked} aria-keyshortcuts={shortcuts ? 'W' : undefined} onClick={() => void save(active, 'wishlist')}>Want it {shortcuts && <kbd aria-hidden="true">W</kbd>}</button>

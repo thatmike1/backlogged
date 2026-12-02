@@ -7,7 +7,8 @@ Use the action envelope and HTTP/MCP paths from `server/CONTRACT.md`. All IDs in
 | `discovery.get` | `{ limit?, excludeIds? }` | `{ ranked: Pick[], wildcard: Pick \| null, source, message }` |
 | `taste.profile` | `{}` | `{ libraryCount, ratedCount, favorites, topGenres, topThemes }` |
 | `discovery.fit` | `{ igdbId }` | `{ game: Game \| null, reasons: Reason[], confidence, evidence, tasteScore, cautions: Reason[], similar: Game[], relatedLibraryIds: number[], source, message }` |
-| `recall.batch` | `{ mode: 'genre', genre, limit?, excludeIds? }`, `{ mode: 'year', year, limit?, excludeIds? }`, or `{ mode: 'favorites', limit?, excludeIds? }` | `{ games: Game[], source, message }` |
+| `recall.batch` | `{ mode: 'genre', genre, limit?, excludeIds? }`, `{ mode: 'year', year, limit?, excludeIds? }`, `{ mode: 'favorites', limit?, excludeIds? }`, or `{ mode: 'recommended', limit?, excludeIds? }` | `{ games: Game[], source, message }`. Recommended mode returns unanswered `recommendation.log` entries for games not on the shelf, each game with `recommendation: { id, context }` |
+| `recall.unrated` | `{ limit?, excludeIds? }` | `{ entries, rate, clarify }`: shelf games without a rating, played first, then playing, dropped and backlog. Each entry has `ask: 'rate' \| 'clarify'`. Wishlist and skipped games are left out |
 
 A `Pick` has `{ id, game, score, tasteScore, qualityScore, confidence, evidence, reasons, cautions, kind, reasonMessage }`. `kind` is `ranked` or `wildcard`. `confidence` is `low` or `moderate`. `evidence` has `{ matchingGames, support, agreement }`. Each `Reason` has `{ text, kind, feature, source: { id, name, rating } }`. A reason with `kind: 'similarGames'` cites a direct IGDB link to a favorite. `reasonMessage` explains negative or sparse evidence and is `null` when the pick has supported positive reasons. Negative taste evidence can include rated-game cautions. A wildcard is a distinct pick and can be absent.
 

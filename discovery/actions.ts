@@ -18,13 +18,13 @@ const selection = {
 };
 const recallInput = z.strictObject({
   ...selection,
-  mode: z.enum(["genre", "year", "favorites"]),
+  mode: z.enum(["genre", "year", "favorites", "recommended"]),
   genre: z.string().trim().min(1).max(80)
     .refine((value) => !/["\\\x00-\x1f\x7f]/.test(value), "Use a genre name without quotes or control characters.").optional(),
   year: z.number().int().min(1950).max(new Date().getUTCFullYear()).optional(),
 }).refine(({ mode, genre, year }) =>
   (mode === "genre") === (genre !== undefined) && (mode === "year") === (year !== undefined),
-  "Provide genre for genre mode or year for year mode. Favorites takes neither.",
+  "Provide genre for genre mode or year for year mode. Favorites and recommended take neither.",
 );
 
 const key = (name: string) => name.trim().normalize("NFKC").toLowerCase();
@@ -219,6 +219,22 @@ export function createDiscovery(store: DatabaseSync, fetchGames = catalogQuery) 
     return hasGames ? null : empty;
   }
 
+  // suggestions logged for Mike (by an agent or an import) that he has not answered and that are not on the shelf
+  function pendingRecommendations() {
+    const seen = new Set<number>();
+    return store.prepare(`
+      SELECT r.id, r.context, r.game_id FROM recommendation_log r
+      LEFT JOIN library l ON l.game_id = r.game_id
+      WHERE r.response IS NULL AND l.id IS NULL
+      ORDER BY r.recommended_at DESC, r.id DESC
+    `).all().flatMap((row) => {
+      const game = typeof row.game_id === "number" && !seen.has(row.game_id) ? db.getGameById(store, row.game_id) : null;
+      if (!game) return [];
+      seen.add(game.id);
+      return [{ game: catalog.find(game.igdbId) ?? publicFromDb(game), recommendation: { id: row.id as number, context: row.context as string | null } }];
+    });
+  }
+
   const actions: readonly BackloggedAction[] = [
     defineAction({
       name: "discovery.get",
@@ -340,6 +356,16 @@ export function createDiscovery(store: DatabaseSync, fetchGames = catalogQuery) 
       input: recallInput,
       run: async (input) => {
         const { limit = 12, excludeIds, genre, year } = input;
+        if (input.mode === "recommended") {
+          const library = db.getLibrary(store);
+          const excluded = exclusions(library, excludeIds);
+          const games = pendingRecommendations().filter(({ game }) => !excluded(game));
+          return {
+            games: games.slice(0, limit).map(({ game, recommendation }) => ({ ...game, recommendation })),
+            source: "cache",
+            message: games.length ? null : "No open recommendations. Every suggestion has an answer.",
+          };
+        }
         const deadline = catalogDeadline();
         const favorites = input.mode === "favorites" ? await getFavorites(deadline) : { games: [], incomplete: false };
         const queries = genre ? [genreQuery([genre])] : year ? [yearQuery(year)] : relatedQueries(favorites.games);
@@ -364,6 +390,26 @@ export function createDiscovery(store: DatabaseSync, fetchGames = catalogQuery) 
           games: games.slice(0, limit),
           source,
           message: message(pool.incomplete || favorites.incomplete, games.length > 0, empty),
+        };
+      },
+    }),
+    defineAction({
+      name: "recall.unrated",
+      area: "discovery",
+      summary: "Shelf games without a rating: played but unrated first (to rate), then playing and dropped, then backlog games whose play status may need clarifying. Wishlist and never-for-me games are left out; unplayed games never need a rating.",
+      mutates: false,
+      input: z.strictObject({ ...selection, limit: z.number().int().min(1).max(200).optional() }),
+      run: ({ limit = 60, excludeIds = [] }) => {
+        const skip = new Set(excludeIds);
+        const order = { played: 0, playing: 1, dropped: 2, backlog: 3 } as Partial<Record<LibraryEntryWithGame["status"], number>>;
+        const queue = db.getLibrary(store).filter(({ userRating, status, game }) =>
+          userRating === null && order[status] !== undefined && !skip.has(game.igdbId))
+          .sort((a, b) => order[a.status]! - order[b.status]! || b.updatedAt.localeCompare(a.updatedAt) || b.id - a.id);
+        const counts = { rate: 0, clarify: 0 };
+        for (const { status } of queue) counts[status === "backlog" ? "clarify" : "rate"]++;
+        return {
+          entries: queue.slice(0, limit).map((entry) => ({ ...entry, ask: entry.status === "backlog" ? "clarify" : "rate" })),
+          ...counts,
         };
       },
     }),
