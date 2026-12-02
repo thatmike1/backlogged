@@ -15,7 +15,7 @@ Toasts leave by themselves, pause while hovered, and stack. Undo replaces the sa
 
 ## Data: `queries.ts`
 
-Every read is a query-options factory: `libraryQuery`, `picksQuery(excludeIds)`, `detailQuery(id)`, `fitQuery(id)`, `recallBatchQuery(request)`, `unratedQuery(excludeIds)`, `compareNextQuery(avoid?)`, `standingsQuery()`, `searchQuery(q)`. The response types live there too.
+Every read is a query-options factory: `libraryQuery`, `picksQuery(excludeIds)`, `wildcardQuery(passed)` (Discover's wildcard, a snapshot a library change never refetches), `detailQuery(id)`, `fitQuery(id)`, `recallBatchQuery(request)`, `unratedQuery(excludeIds)`, `compareNextQuery(avoid?)`, `standingsQuery()`, `searchQuery(q)`. The response types live there too.
 
 ```ts
 const fit = useQuery(fitQuery(id));                      // a page
@@ -51,6 +51,10 @@ Do not build `new Map(entries…)` in a page; `byId` is built once per change. S
 - `<Cover game={game} entry={entry} onRate={onRate} />` is a button that opens the rating panel. Leave `onRate` off and it is a `GameLink` to the game's page. `tag="Dropped"` replaces the rating badge, and `showYear` adds the year.
 - `RatingBadge` marks a vibe rating (dashed, `~`) and a game finished more than once (`↻`), each with a text alternative.
 - `<CoverRow restoreId="shelf-ten" className="…">{<li>…</li>}</CoverRow>` is the one horizontal row. It drags with the mouse with inertia, never opens a cover at the end of a drag, and shows a grab cursor and the right-edge fade only when it overflows. `restoreId` brings its scroll position back on Back. `wrap` turns it into a wrapped grid. The page sets gap, padding and item width.
+
+## Picks: `picks.tsx`
+
+A suggested game on Discover and on the game page uses `PickActions` (Add to wishlist, Not for me, Played it, which opens the rating panel set to played), `ReasonSentence` for why it is there, and `ShelfChip` for a shelf game named inside a sentence.
 
 ## Keys: `keys.ts`
 

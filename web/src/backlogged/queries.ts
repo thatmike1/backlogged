@@ -88,6 +88,7 @@ export interface Standings extends CompareProgress { games: Standing[] }
 export const keys = {
   library: ['library'] as const,
   picks: (excludeIds: readonly number[]) => ['recommendations', excludeIds] as const,
+  wildcard: (passed: readonly number[]) => ['wildcard', passed] as const,
   detail: (id: number) => ['detail', id] as const,
   fit: (id: number) => ['fit', id] as const,
   recall: ['recall'] as const,
@@ -113,10 +114,27 @@ export const libraryQuery = () => queryOptions({
   refetchOnWindowFocus: true,
 });
 
+/** picks per round. the wildcard is the best game left after these, so a longer round would starve it on a small shelf */
+const picksPerRound = 6;
+
 export const picksQuery = (excludeIds: readonly number[] = []) => queryOptions({
   queryKey: keys.picks(excludeIds),
-  queryFn: ({ signal }) => action<Picks>('discovery.get', { limit: 6, excludeIds }, signal),
+  queryFn: ({ signal }) => action<Picks>('discovery.get', { limit: picksPerRound, excludeIds }, signal),
   staleTime: 5 * minute,
+  retry: false,
+});
+
+/**
+ * Discover's wildcard once he has passed `passed`: its own read, so dealing one never touches the picks.
+ * a snapshot that a library change does not refetch, so the card on screen stays put; the first one
+ * comes out of the first round of picks instead of a second request.
+ */
+export const wildcardQuery = (passed: readonly number[] = []) => queryOptions({
+  queryKey: keys.wildcard(passed),
+  queryFn: async ({ client, signal }) => passed.length
+    ? (await action<Picks>('discovery.get', { limit: picksPerRound, excludeIds: passed }, signal)).wildcard
+    : (await client.ensureQueryData(picksQuery())).wildcard,
+  staleTime: Infinity,
   retry: false,
 });
 
@@ -188,7 +206,10 @@ export function prefetchGame(client: QueryClient, id: number) {
 /** the first data of a page, by path ("/", "/shelf", "/recall", "/recall?queue=unrated", "/compare") */
 export function prefetchRoute(client: QueryClient, path: string) {
   const [pathname, search = ''] = path.split('?');
-  if (pathname === '/') void client.prefetchQuery(picksQuery());
+  if (pathname === '/') {
+    void client.prefetchQuery(picksQuery());
+    void client.prefetchQuery(wildcardQuery());
+  }
   if (pathname === '/recall') {
     if (new URLSearchParams(search).get('queue') === 'unrated') void client.prefetchQuery(unratedQuery(firstUnratedExcludes()));
     else void client.prefetchQuery(recallBatchQuery(firstRecallRequest));
