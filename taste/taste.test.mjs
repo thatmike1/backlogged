@@ -160,6 +160,7 @@ test('Discover caps repeated franchises and looks outside them for a wildcard', 
   const { ranked, wildcard } = rankGames(model, candidates, { limit: 2, maxPerFranchise: 2 });
   assert.deepEqual(ranked.map(pick => pick.id), [1, 2]);
   assert.equal(wildcard.id, 4);
+  assert.deepEqual(rankGames(model, candidates, { limit: 3, maxPerFranchise: 2, freshFranchisesFirst: 2 }).ranked.map(pick => pick.id), [1, 4, 2]);
   assert.deepEqual(rankGames(model, candidates, { limit: 3, maxPerFranchise: 2 }).ranked.map(pick => pick.id), [1, 2, 4]);
 });
 
@@ -172,4 +173,16 @@ test('fit cautions name an actual low-rated match when signed evidence is negati
   assert.ok(fit.tasteScore < 0);
   assert.deepEqual(fit.reasons, []);
   assert.deepEqual(fit.cautions[0].source, { id: 1, name: 'Old Bastion', rating: 4 });
+});
+
+
+test('an exploratory wildcard favors another franchise over a direct sequel to a favorite', () => {
+  const favorite = game(1, 'Clock Village', { franchises: ['Clock Village'], genres: ['Adventure'] });
+  const sequel = game(2, 'Clock Village II', { franchises: ['Clock Village'], genres: ['Adventure'] });
+  const other = game(3, 'Lamp Orchard', { franchises: ['Lamp Orchard'], genres: ['Adventure'] });
+  const model = fitTaste([row(favorite, 'played', 10)]);
+  assert.equal(rankGames(model, [sequel, other], { limit: 0, maxPerFranchise: 2 }).wildcard.id, 3);
+  assert.equal(rankGames(model, [sequel], { limit: 0, maxPerFranchise: 2 }).wildcard.id, 2);
+  const noFranchise = [{ ...sequel, franchises: [] }, other];
+  assert.equal(rankGames(model, noFranchise, { limit: 0, maxPerFranchise: 2 }).wildcard.id, 3);
 });

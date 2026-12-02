@@ -122,6 +122,12 @@ export function genreQuery(genres: readonly string[]) {
   return where ? qualityQuery(where) : null;
 }
 
+export function recentGenreQuery(genres: readonly string[]) {
+  const where = namesMatch("genres.name", genres, "~");
+  const cutoff = Date.UTC(new Date().getUTCFullYear() - 3, 0, 1) / 1000;
+  return where ? qualityQuery(`(${where}) & first_release_date >= ${cutoff}`) : null;
+}
+
 export function yearQuery(year: number) {
   const start = Date.UTC(year, 0, 1) / 1000;
   const end = Date.UTC(year + 1, 0, 1) / 1000;

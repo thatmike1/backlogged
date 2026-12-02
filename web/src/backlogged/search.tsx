@@ -75,7 +75,9 @@ export function GameSearch({ ready, entries, pending, add, onRate }: SearchProps
         <kbd aria-hidden="true">/</kbd>
       </label>
       {expanded && <div className="search-results" id="game-search-results">
-        {searching ? <p role="status">Searching IGDB…</p> : results.isError ? <p role="alert">{errorMessage(results.error)}</p> : !results.data?.length ? <p role="status">No games found.</p> : (
+        {searching ? <p role="status">Searching IGDB…</p> : results.isError ? (
+          <div className="search-error"><p role="alert">{errorMessage(results.error)}</p><button className="text-button" type="button" onClick={() => void results.refetch()}>Try again</button></div>
+        ) : !results.data?.length ? <p role="status">No games found.</p> : (
           <ul className="search-list">
             {results.data.map(game => {
               const status = listed.get(game.igdbId);

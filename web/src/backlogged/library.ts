@@ -6,9 +6,10 @@ import { action, errorMessage, type Entry, type Game, type LibraryFields, type L
 export const libraryKey = ['library'] as const;
 
 interface Notice {
+  gameId: number;
   label: string;
   error?: boolean;
-  undo?: () => Promise<void>;
+  undo?: () => Promise<boolean>;
 }
 
 type Edit =
@@ -98,7 +99,7 @@ export function useLibrary() {
 
   async function apply(game: Game, edit: Edit, undone = false) {
     const id = game.igdbId;
-    if (!client.getQueryData<Entry[]>(libraryKey) || changing.current.has(id)) return;
+    if (!client.getQueryData<Entry[]>(libraryKey) || changing.current.has(id)) return false;
     changing.current.add(id);
     setPending(new Set(changing.current));
     try {
@@ -114,13 +115,15 @@ export function useLibrary() {
       replace(id, result.entry);
       const label = undone ? `Undid the change to ${game.name}.` : `${edit.kind === 'remove' ? 'Removed' : 'Saved'} ${game.name}.`;
       const inverse = result.inverse;
-      setNotice({ label, undo: undone || !inverse ? undefined : () => apply(game, inverse, true) });
+      setNotice({ gameId: id, label, undo: undone || !inverse ? undefined : () => apply(game, inverse, true) });
       void client.invalidateQueries({ queryKey: ['recommendations'] });
       void client.invalidateQueries({ queryKey: ['detail', id] });
       void client.invalidateQueries({ queryKey: ['fit'] });
+      return true;
     } catch (error) {
       streamDirty.current = true;
-      setNotice({ label: errorMessage(error), error: true });
+      setNotice({ gameId: id, label: errorMessage(error), error: true });
+      return false;
     } finally {
       changing.current.delete(id);
       setPending(new Set(changing.current));

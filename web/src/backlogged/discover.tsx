@@ -27,7 +27,7 @@ interface Picks {
 interface DiscoverProps {
   entries: Entry[];
   pending: ReadonlySet<number>;
-  onChange: (game: Game, fields: Partial<LibraryFields>) => Promise<void>;
+  onChange: (game: Game, fields: Partial<LibraryFields>) => Promise<boolean>;
   onRate: (game: Game, anchor: HTMLElement, forcedStatus?: 'played') => void;
 }
 
@@ -81,6 +81,7 @@ function PickCard({ pick, library, pending, onChange, onRate, featured = false }
 
 export function Discover({ entries, pending, onChange, onRate }: DiscoverProps) {
   const [wildcardsSeen, setWildcardsSeen] = useState<number[]>([]);
+  const [showSmallPicks, setShowSmallPicks] = useState(false);
   const library = new Map(entries.map(entry => [entry.game.igdbId, entry]));
   const waiting = entries.filter(entry => entry.status === 'backlog' || entry.status === 'wishlist');
   const recommendations = useQuery({
@@ -93,6 +94,8 @@ export function Discover({ entries, pending, onChange, onRate }: DiscoverProps) 
   const wildcard = recommendations.data?.wildcard;
   const canon = picks.filter(pick => pick.reasons[0]?.source.rating === 10);
   const others = picks.filter(pick => pick.reasons[0]?.source.rating !== 10);
+  const leading = (canon.length ? canon : others).slice(0, 4);
+  const more = canon.length ? [...canon.slice(4), ...others] : others.slice(4);
   const showWildcard = wildcard && !library.has(wildcard.id);
   const knownElsewhere = !recommendations.isError && !recommendations.isPending && !picks.length && !showWildcard;
   const retry = () => void recommendations.refetch();
@@ -116,13 +119,17 @@ export function Discover({ entries, pending, onChange, onRate }: DiscoverProps) 
       <button className="press-button" type="button" onClick={retry}>Refresh picks</button>
       {!!wildcardsSeen.length && <button className="text-button" type="button" onClick={() => setWildcardsSeen([])}>Show passed wildcards again</button>}
     </section>}
-    {canon.length > 0 && <section className="discovery-lane discovery-canon" aria-labelledby="discover-canon">
-      <div className="discovery-lane-label"><span className="tier-number" aria-hidden="true">10</span><h2 id="discover-canon">From your 10s</h2></div>
-      <div className="discovery-grid">{canon.map((pick, index) => card(pick, index === 0))}</div>
-    </section>}
-    {others.length > 0 && <section className="discovery-lane discovery-matches" aria-labelledby="discover-matches">
-      <div className="discovery-lane-label"><h2 id="discover-matches">{canon.length ? 'More picks' : 'For your shelf'}</h2></div>
-      <div className="discovery-grid">{others.map((pick, index) => card(pick, !canon.length && index === 0))}</div>
+    {leading.length > 0 && <section className={`discovery-lane ${canon.length ? 'discovery-canon' : 'discovery-matches'}`} aria-labelledby="discover-leading">
+      <div className="discovery-lane-label">
+        {canon.length > 0 && <span className="tier-number" aria-hidden="true">10</span>}
+        <h2 id="discover-leading">{canon.length ? 'From your 10s' : 'For your shelf'}</h2>
+      </div>
+      <div className={`discovery-grid discovery-leading${showSmallPicks ? ' discovery-leading-expanded' : ''}`} id="discover-leading-picks">
+        {leading.map((pick, index) => card(pick, index === 0))}
+        {leading.length > 2 && <button className="text-button discovery-leading-toggle" type="button" aria-expanded={showSmallPicks} aria-controls="discover-leading-picks" onClick={() => setShowSmallPicks(value => !value)}>
+          {showSmallPicks ? 'Show fewer picks' : `Show ${leading.length - 2} more picks`}
+        </button>}
+      </div>
     </section>}
     {showWildcard && <section className="discovery-lane discovery-wildcard" aria-labelledby="discover-wildcard">
       <div className="discovery-lane-label"><span className="tier-number" aria-hidden="true">?</span><h2 id="discover-wildcard">Wildcard</h2></div>
@@ -130,6 +137,10 @@ export function Discover({ entries, pending, onChange, onRate }: DiscoverProps) 
         {card(wildcard, true)}
         <div className="wildcard-deal"><p>A pick from outside the main lineup.</p><button className="press-button" type="button" disabled={recommendations.isFetching} onClick={() => setWildcardsSeen(previous => [...previous.slice(-499), wildcard.id])}>Deal another wildcard</button></div>
       </div>
+    </section>}
+    {more.length > 0 && <section className="discovery-lane discovery-matches" aria-labelledby="discover-more">
+      <div className="discovery-lane-label"><h2 id="discover-more">More picks</h2></div>
+      <div className="discovery-grid">{more.map(pick => card(pick))}</div>
     </section>}
     {(picks.length > 0 || showWildcard) && <footer className="discovery-footer">
       {recommendations.data?.message && <p>{recommendations.data.message}</p>}

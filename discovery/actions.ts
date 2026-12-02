@@ -7,7 +7,7 @@ import { knownGames, uniqueEditions } from "./editions.js";
 import { gameMetadata, type Game, type GameData, type LibraryEntryWithGame } from "../src/types/index.js";
 import { fitTaste, qualityPrior, rankGames, type TastePick, type TasteReason } from "../taste/index.mjs";
 import {
-  catalogDeadline, catalogQuery, connectionsQuery, createCatalog, genreQuery, idQuery, uniqueGames, varietyQuery, yearQuery,
+  catalogDeadline, catalogQuery, connectionsQuery, createCatalog, genreQuery, idQuery, recentGenreQuery, uniqueGames, varietyQuery, yearQuery,
   type PublicGame,
 } from "./catalog.js";
 
@@ -42,6 +42,25 @@ function favoriteGames(entries: { game: PublicGame; status: LibraryEntryWithGame
       ? [{ game, userRating }]
       : [],
   ).sort((a, b) => b.userRating - a.userRating || a.game.igdbId - b.game.igdbId);
+}
+
+function favoriteAnchors(entries: LibraryEntryWithGame[], count = 12) {
+  const ordered = favoriteGames(entries).sort((a, b) => b.userRating - a.userRating
+    || (b.game.releaseDate ?? 0) - (a.game.releaseDate ?? 0) || a.game.igdbId - b.game.igdbId);
+  const seen = new Set<string>();
+  const diverse: PublicGame[] = [];
+  const reserve: PublicGame[] = [];
+  for (const { game } of ordered) {
+    const group = game.franchises.length ? game.franchises.map(name => `series:${key(name)}`)
+      : game.developers.map(name => `studio:${key(name)}`);
+    if (group.some(name => seen.has(name))) {
+      reserve.push(game);
+    } else {
+      for (const name of group) seen.add(name);
+      diverse.push(game);
+    }
+  }
+  return [...diverse, ...reserve].slice(0, count);
 }
 
 function topFeatures(games: readonly PublicGame[], field: "genres" | "themes" | "franchises" | "developers") {
@@ -167,7 +186,7 @@ export function createDiscovery(store: DatabaseSync, fetchGames = catalogQuery) 
   }
 
   async function getFavorites(deadline: number) {
-    const saved = favoriteGames(db.getLibrary(store)).slice(0, 12).map(({ game }) => game);
+    const saved = favoriteAnchors(db.getLibrary(store));
     const missingIds = saved.filter((game) => !hasConnections(game) && !catalog.find(game.igdbId))
       .map(({ igdbId }) => igdbId);
     const enrichment = await getPool([idQuery(missingIds)], deadline);
@@ -213,7 +232,8 @@ export function createDiscovery(store: DatabaseSync, fetchGames = catalogQuery) 
         const loadingFavorites = getFavorites(deadline);
         const variety = getPool([varietyQuery()], deadline);
         const favorites = await loadingFavorites;
-        const related = await getPool(relatedQueries(favorites.games), deadline);
+        const favoriteGenres = topFeatures(favorites.games, "genres").slice(0, 2).map(({ name }) => name);
+        const related = await getPool([...relatedQueries(favorites.games), recentGenreQuery(favoriteGenres)], deadline);
         const broad = await variety;
         const relation = relatedGames(favorites.games);
         const pool = {
@@ -230,7 +250,7 @@ export function createDiscovery(store: DatabaseSync, fetchGames = catalogQuery) 
         );
         const tasteEntries = library.map(withPublicMetadata);
         const currentFavorites = favoriteGames(tasteEntries);
-        const ranked = rankGames(fitTaste(tasteEntries), games, { limit, maxPerFranchise: 2 });
+        const ranked = rankGames(fitTaste(tasteEntries), games, { limit, maxPerFranchise: 2, freshFranchisesFirst: 4 });
         return {
           ranked: ranked.ranked.map((pick) => presentPick(pick, "ranked", currentFavorites)),
           wildcard: ranked.wildcard ? presentPick(ranked.wildcard, "wildcard", currentFavorites) : null,

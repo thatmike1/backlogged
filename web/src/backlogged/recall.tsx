@@ -6,7 +6,7 @@ import './recall.css';
 interface RecallProps {
   entries: Entry[];
   pending: ReadonlySet<number>;
-  onChange: (game: Game, fields: Partial<LibraryFields>) => Promise<void>;
+  onChange: (game: Game, fields: Partial<LibraryFields>) => Promise<boolean>;
   onRate: (game: Game, anchor: HTMLElement) => void;
 }
 

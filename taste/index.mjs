@@ -260,7 +260,12 @@ function scoreGame(model, game) {
   };
 }
 
-export function rankGames(model, candidates, { limit = 5, excludeIds = [], maxPerFranchise = Infinity, includeCautions = false } = {}) {
+function seriesTitle(name) {
+  return typeof name === 'string' ? name.normalize('NFKC').toLowerCase().split(':')[0].trim()
+    .replace(/(?: part)? (?:[1-9]|10|i|ii|iii|iv|v|vi|vii|viii|ix|x)$/, '') : '';
+}
+
+export function rankGames(model, candidates, { limit = 5, excludeIds = [], maxPerFranchise = Infinity, freshFranchisesFirst = 0, includeCautions = false } = {}) {
   const seen = new Set([...model.libraryIds, ...excludeIds]);
   const scored = [];
   for (const game of candidates) {
@@ -274,20 +279,35 @@ export function rankGames(model, candidates, { limit = 5, excludeIds = [], maxPe
   const head = [];
   const used = new Set();
   const franchiseCount = new Map();
-  for (const entry of scored) {
-    if (head.length === count) break;
-    const franchises = [...entry.features.named.franchises.keys()];
-    if (franchises.some(name => (franchiseCount.get(name) ?? 0) >= maxPerFranchise)) continue;
-    for (const name of franchises) franchiseCount.set(name, (franchiseCount.get(name) ?? 0) + 1);
-    head.push(entry);
-    used.add(entry.result.id);
+  function fill(upTo, cap) {
+    for (const entry of scored) {
+      if (head.length === upTo) break;
+      if (used.has(entry.result.id)) continue;
+      const franchises = [...entry.features.named.franchises.keys()];
+      if (franchises.some(name => (franchiseCount.get(name) ?? 0) >= cap)) continue;
+      for (const name of franchises) franchiseCount.set(name, (franchiseCount.get(name) ?? 0) + 1);
+      head.push(entry);
+      used.add(entry.result.id);
+    }
   }
+  fill(Math.min(count, Math.max(0, Math.floor(freshFranchisesFirst))), Math.min(1, maxPerFranchise));
+  fill(count, maxPerFranchise);
 
   let wildcard = null;
   let best = -Infinity;
   const remaining = scored.filter(entry => !used.has(entry.result.id));
-  const otherFranchises = Number.isFinite(maxPerFranchise) ? remaining.filter(entry => [...entry.features.named.franchises.keys()]
-    .every(name => !franchiseCount.has(name))) : [];
+  const familiarFranchises = new Set(franchiseCount.keys());
+  const familiarSeriesTitles = new Set(head.map(entry => seriesTitle(entry.result.game.name)).filter(Boolean));
+  if (Number.isFinite(maxPerFranchise)) {
+    for (const example of model.examples) {
+      if (example.signal.rating < 8 || example.signal.value <= 0) continue;
+      for (const name of example.features.named.franchises.keys()) familiarFranchises.add(name);
+      const title = seriesTitle(example.name);
+      if (title) familiarSeriesTitles.add(title);
+    }
+  }
+  const otherFranchises = Number.isFinite(maxPerFranchise) ? remaining.filter(entry => !familiarSeriesTitles.has(seriesTitle(entry.result.game.name))
+    && [...entry.features.named.franchises.keys()].every(name => !familiarFranchises.has(name))) : [];
   for (const candidate of (otherFranchises.length ? otherFranchises : remaining).slice(0, 24)) {
     const nearest = head.reduce((max, pick) => Math.max(max, similarity(candidate.features, pick.features)), 0);
     const value = candidate.result.score - 0.45 * nearest;

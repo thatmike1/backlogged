@@ -240,3 +240,23 @@ test("a 546-game shelf stays one row per tier at phone width and expands in page
   await tier.getByRole("button", { name: "Show 36 more" }).click();
   await expect(covers.getByRole("button", { name: /^Rate/ })).toHaveCount(72);
 });
+
+
+test("edits notes and hours from the cover, then undoes just those fields", async ({ page, backlogged }) => {
+  await page.goto("/shelf");
+  const dialog = await openRating(page, favorite.name);
+  await dialog.getByLabel("Notes", { exact: true }).fill("  second run: loved the speedruns");
+  await dialog.getByLabel("Hours played").fill("12.75");
+  await dialog.getByRole("button", { name: "Save details" }).click();
+  await expect(dialog.getByText(`Saved ${favorite.name}.`)).toBeVisible();
+  expect(backlogged.entry(favorite.igdbId)).toMatchObject({
+    userRating: 9, notes: "  second run: loved the speedruns", hoursPlayed: 12.75,
+  });
+  await dialog.getByRole("button", { name: "Undo", exact: true }).click();
+  await expect(dialog.getByText(`Undid the change to ${favorite.name}.`)).toBeVisible();
+  expect(backlogged.entry(favorite.igdbId)).toMatchObject({
+    userRating: 9, notes: "Original test note", hoursPlayed: null,
+  });
+  await expect(dialog.getByLabel("Notes", { exact: true })).toHaveValue("Original test note");
+  await expect(dialog.getByLabel("Hours played")).toHaveValue("");
+});

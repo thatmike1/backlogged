@@ -39,6 +39,7 @@
   align-items: start;
   padding: clamp(16px, 1.6vw, 28px) clamp(13px, 1.9vw, 38px) clamp(21px, 2vw, 42px) 12px;
 }
+.discovery-leading-toggle { display: none; }
 .discovery-pick {
   min-width: 0;
   display: grid;
@@ -89,6 +90,13 @@
   .discovery-pick-featured h3 { font: 700 clamp(1.5rem, 2.15vw, 2.7rem)/1.07 var(--display); }
   .discovery-pick-featured h3 .metadata { font-family: 'Bricolage Grotesque', sans-serif; }
   .discovery-pick-featured .pick-reasons { max-width: 52ch; }
+  .discovery-wildcard .discovery-grid { grid-template-columns: minmax(0, 52rem) minmax(0, 22rem); }
+  .discovery-wildcard .discovery-pick-featured { grid-column: auto; grid-template-columns: clamp(110px, 9.5vw, 168px) minmax(0, 1fr); }
+}
+@media (min-width: 1920px) {
+  .discovery-leading { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  .discovery-leading .discovery-pick-featured { grid-column: auto; grid-template-columns: clamp(113px, 6vw, 165px) minmax(0, 1fr); }
+  .discovery-leading .discovery-pick-featured h3 { font-size: clamp(1.75rem, 1.8vw, 2.45rem); }
 }
 @media (max-width: 640px) {
   .waiting-link { font-size: .8rem; }
@@ -98,6 +106,8 @@
   .discovery-lane-label .tier-number { margin: 0; font-size: 2.25rem; }
   .discovery-grid { padding: 14px 14px 19px; gap: 18px; }
   .discovery-pick { grid-template-columns: 75px minmax(0, 1fr); }
+  .discovery-leading:not(.discovery-leading-expanded) .discovery-pick:nth-of-type(n + 3) { display: none; }
+  .discovery-leading-toggle { display: block; justify-self: start; }
   .discovery-pick+.discovery-pick { padding-top: 14px; border-top: 1px solid #1d153042; }
   .discovery-wildcard::before { width: 6px; }
   .pick-reasons { font-size: .93rem; }

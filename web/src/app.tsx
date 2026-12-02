@@ -35,11 +35,11 @@ function AppShell() {
         <NavLink to="/recall">Recall</NavLink>
       </nav>
       <GameSearch ready={library.data !== undefined} entries={entries} pending={library.pending} add={game => void library.change(game, { status: 'backlog' })} onRate={onRate} />
-      <div className="library-counts" aria-label="Library totals">
+      {library.data && <div className="library-counts" aria-label="Library totals">
         <span><strong>{entries.filter(item => item.status === 'played').length}</strong> played</span>
-        <span><strong>{entries.filter(item => item.status === 'backlog').length}</strong> waiting</span>
+        <span><strong>{entries.filter(item => item.status === 'backlog' || item.status === 'wishlist').length}</strong> waiting</span>
         <span><strong>{entries.filter(item => item.status === 'skipped').length}</strong> never</span>
-      </div>
+      </div>}
     </header>
     {library.isPending ? <main id="main-content" className="empty-content" role="status">Opening your shelf…</main> : library.isError && !library.data ? (
       <main id="main-content" className="empty-content"><h1>Can’t open the shelf</h1><p role="alert">{errorMessage(library.error)}</p><button className="press-button" type="button" onClick={() => void library.refetch()}>Try again</button></main>
@@ -51,7 +51,7 @@ function AppShell() {
       <Route path="/recall" element={<Recall entries={entries} pending={library.pending} onChange={library.change} onRate={onRate} />} />
       <Route path="*" element={<main id="main-content" className="empty-content"><h1>Page not found</h1><Link to="/">Go to Discover</Link></main>} />
     </Routes>}
-    {target && <RateDialog key={target.game.igdbId} target={target} entry={entry} forcedStatus={target.forcedStatus} pending={library.pending.has(target.game.igdbId)} onClose={() => setTarget(undefined)} onSave={fields => library.change(target.game, fields)} notice={notice && <div className="rate-notice" role={notice.error ? 'alert' : 'status'}>{noticeActions}</div>} />}
+    {target && <RateDialog key={target.game.igdbId} target={target} entry={entry} forcedStatus={target.forcedStatus} pending={library.pending.has(target.game.igdbId)} onClose={() => setTarget(undefined)} onSave={fields => library.change(target.game, fields)} notice={notice?.gameId === target.game.igdbId && <div className="rate-notice" role={notice.error ? 'alert' : 'status'}>{noticeActions}</div>} />}
     {notice && !target && <div className="toast" role={notice.error ? 'alert' : 'status'}>{noticeActions}</div>}
   </>;
 }

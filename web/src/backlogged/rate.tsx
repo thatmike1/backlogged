@@ -15,13 +15,15 @@ interface RateProps {
   notice?: ReactNode;
   forcedStatus?: 'played';
   onClose: () => void;
-  onSave: (fields: Partial<LibraryFields>) => Promise<void>;
+  onSave: (fields: Partial<LibraryFields>) => Promise<boolean>;
 }
 
 export function RateDialog({ target, entry, pending, notice, forcedStatus, onClose, onSave }: RateProps) {
   const dialog = useRef<HTMLDialogElement>(null);
-  const [notes, setNotes] = useState(entry?.notes ?? '');
-  const [hours, setHours] = useState(entry?.hoursPlayed?.toString() ?? '');
+  const [draftNotes, setNotes] = useState<string>();
+  const [draftHours, setHours] = useState<string>();
+  const notes = draftNotes ?? entry?.notes ?? '';
+  const hours = draftHours ?? entry?.hoursPlayed?.toString() ?? '';
   const [position, setPosition] = useState<CSSProperties>();
   const rating = entry?.userRating ?? null;
   const status = forcedStatus ?? entry?.status;
@@ -111,12 +113,22 @@ export function RateDialog({ target, entry, pending, notice, forcedStatus, onClo
         {!forcedStatus && <form className="rate-details" onSubmit={event => {
           event.preventDefault();
           void onSave({
-            ...(notes !== (entry?.notes ?? '') && { notes: notes.trim() || null }),
+            ...(notes !== (entry?.notes ?? '') && { notes: notes.trim() ? notes : null }),
             ...(hours !== (entry?.hoursPlayed?.toString() ?? '') && { hoursPlayed: hours === '' ? null : Number(hours) }),
+          }).then(saved => {
+            if (!saved) return;
+            setNotes(current => current === draftNotes ? undefined : current);
+            setHours(current => current === draftHours ? undefined : current);
           });
         }}>
-          <label>Notes<textarea value={notes} onChange={event => setNotes(event.target.value)} rows={2} maxLength={20000} /></label>
-          <label>Hours played<input value={hours} onChange={event => setHours(event.target.value)} type="number" min="0" step="any" /></label>
+          <div className="rate-detail-field">
+            <label htmlFor="rate-notes">Notes</label>
+            <textarea id="rate-notes" value={notes} onChange={event => setNotes(event.target.value)} rows={2} maxLength={20000} />
+          </div>
+          <div className="rate-detail-field">
+            <label htmlFor="rate-hours">Hours played</label>
+            <input id="rate-hours" value={hours} onChange={event => setHours(event.target.value)} type="number" min="0" step="any" inputMode="decimal" />
+          </div>
           <div className="rate-footer">
             <Link to={`/game/${target.game.igdbId}`} onClick={onClose}>Game details</Link>
             <button className="press-button" disabled={pending || (notes === (entry?.notes ?? '') && hours === (entry?.hoursPlayed?.toString() ?? ''))} type="submit">Save details</button>

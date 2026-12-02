@@ -261,6 +261,7 @@ test("Discover and Recall skip alternate editions of known games and deduplicate
   const variants = [
     game(301, "Alternate Clock Name", { metadata: { ...emptyMetadata, versionParentId: 101 } }),
     game(302, "Clock Garden: Game of the Year Edition"),
+    game(308, "Clock Garden: Java Edition"),
     game(303, "Rejected Game Special Edition"),
     game(304, "Unseen Adventure: Deluxe Edition"),
     game(305, "Unseen Adventure"),

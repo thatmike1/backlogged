@@ -60,5 +60,5 @@ export function qualityPrior(game: TasteGame): number;
 export function rankGames<Game extends TasteGame>(
   model: TasteModel,
   candidates: readonly Game[],
-  options?: { limit?: number; excludeIds?: Iterable<number>; maxPerFranchise?: number; includeCautions?: boolean },
+  options?: { limit?: number; excludeIds?: Iterable<number>; maxPerFranchise?: number; freshFranchisesFirst?: number; includeCautions?: boolean },
 ): { ranked: TastePick<Game>[]; wildcard: TastePick<Game> | null };

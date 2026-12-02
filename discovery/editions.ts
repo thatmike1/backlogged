@@ -3,7 +3,7 @@ import type { PublicGame } from "./catalog.js";
 type Edition = Pick<PublicGame, "igdbId" | "name" | "versionParentId" | "parentGameId" | "gameType">;
 
 // some IGDB editions have no version parent, so compare explicit edition suffixes as well.
-const editionSuffix = /(?:\s*[:–—-]\s*|\s+)(?:game of the year(?: edition)?|goty(?: edition)?|(?:deluxe|special|definitive|complete|enhanced|ultimate|collector'?s?|gold|premium|anniversary|standard) edition|remastered|remaster)$/i;
+const editionSuffix = /(?:\s*[:–—-]\s*|\s+)(?:game of the year(?: edition)?|goty(?: edition)?|(?:deluxe|special|definitive|complete|enhanced|ultimate|collector'?s?|gold|premium|anniversary|standard|java|bedrock) edition|remastered|remaster)$/i;
 const extraContent = /^(dlc|add.?on|bundle|season|mod|update|pack)\b/i;
 
 function baseTitle(name: string) {

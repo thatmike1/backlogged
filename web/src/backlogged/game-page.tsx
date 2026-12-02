@@ -10,7 +10,7 @@ interface GamePageProps {
   entries: Entry[];
   pending: ReadonlySet<number>;
   onRate: (game: Game, anchor: HTMLElement, forcedStatus?: 'played') => void;
-  onChange: (game: Game, fields: Partial<LibraryFields> | null) => Promise<void>;
+  onChange: (game: Game, fields: Partial<LibraryFields> | null) => Promise<boolean>;
 }
 
 interface DetailedGame extends Game {
