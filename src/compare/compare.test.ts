@@ -250,6 +250,26 @@ test("an upset answered about equal afterwards is no longer a rematch", () => {
   assert.notEqual(key(nextPair(model, history, () => 0.5)), "1:2");
 });
 
+test("a pair that went back and forth fades as a rematch; an exact tie against the votes comes back", () => {
+  const fives = Array.from({ length: 12 }, (_, i) => ({ id: 10 + i, rating: 5 }));
+  // filler among the 5s, so the pairs under test are off cooldown and the next turn is odd
+  const filler = (count: number) => Array.from({ length: count }, (_, i): Vote => ({ left: 10 + 2 * i, right: 11 + 2 * i, outcome: "equal" }));
+  // 1 beat 2 three to two, but game 3 says 2 > 3 > 1, so the fit puts 2 above 1 against the pair's own net;
+  // four of those five votes cancelled out, so the pair is discounted like one asked four times
+  const tens: Rated[] = [{ id: 1, rating: 10 }, { id: 2, rating: 10 }, { id: 3, rating: 10 }, ...fives];
+  const side = [win(2, 3), win(2, 3), win(3, 1), win(3, 1), win(2, 3), win(3, 1)];
+  const split = [win(1, 2), win(2, 1), win(1, 2), win(2, 1), win(1, 2), ...side, ...filler(6)];
+  const model = fit(tens, split);
+  assert.ok(model.mean[1]! > model.mean[0]!);
+  assert.notEqual(key(nextPair(model, split, () => 0.5)), "1:2");
+  // eight wins of a 1 over a 3 leave them exactly level; the 3 shows first on its rating, against every vote,
+  // so the pair comes back whichever side of zero the solver's last digits land
+  const low: Rated[] = [{ id: 1, rating: 1 }, { id: 2, rating: 3 }, ...fives];
+  const upsets = [...Array.from({ length: 8 }, () => win(1, 2)), ...filler(7)];
+  assert.equal(standings(low, upsets).find(({ id }) => id === 1 || id === 2)!.id, 2);
+  assert.equal(key(nextPair(fit(low, upsets), upsets, () => 0.5)), "1:2");
+});
+
 test("a skipped question does not use up the turn for pairs rated apart", () => {
   const games: Rated[] = [{ id: 1, rating: 9 }, { id: 2, rating: 9 }, { id: 3, rating: 9 }, { id: 4, rating: 8.5 }, { id: 5, rating: 8.5 }];
   const history: Asked[] = [{ left: 1, right: 2, outcome: "left" }, { left: 3, right: 4, outcome: "skip" }];

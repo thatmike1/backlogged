@@ -188,8 +188,8 @@ export const calibrated = (strength: number) => Math.round(Math.min(10, Math.max
  * the next matchup. each pair scores P(order wrong) = Phi(-|m_i - m_j| / sd(s_i - s_j)) from the full posterior,
  * divided by 1 + 2k for a pair already answered k times, and by 1 + the times either game was shown in the last
  * RECENT questions. on his shelf most pairs share a rating and score exactly 0.5, so every other answered question
- * prefers pairs rated apart, or a rematch: a pair whose own decided votes still disagree with the standings order
- * and whose latest answer was not "about equal"; a rematch is not discounted for its answers. never offered: a
+ * prefers pairs rated apart, or a rematch: a pair whose net decided votes disagree with the standings order and
+ * whose latest answer was not "about equal"; a rematch is discounted only by the votes that cancelled out. never offered: a
  * skipped pair; a pair answered "about equal" whose fitted gap is still under LEVEL; any pair scoring under OPEN.
  * `avoid`, the pair just answered (by default the latest pair in `history`), is offered only when nothing else is
  * open. null means nothing is worth asking. left and right are shuffled.
@@ -203,17 +203,20 @@ export function nextPair(
   const { ids, ratings, mean, covariance } = model;
   const n = ids.length;
   const key = (a: number, b: number) => (a < b ? `${a}:${b}` : `${b}:${a}`);
-  // per pair: answers, net decided votes for the smaller id, whether the latest answer was "equal", skipped
-  const seen = new Map<string, { answers: number; net: number; level: boolean; skipped: boolean }>();
+  // per pair: answers, decided answers, net decided votes for the smaller id, latest answer "equal", skipped
+  const seen = new Map<string, { answers: number; decided: number; net: number; level: boolean; skipped: boolean }>();
   for (const { left, right, outcome } of history) {
     const pair = key(left, right);
-    const entry = seen.get(pair) ?? { answers: 0, net: 0, level: false, skipped: false };
+    const entry = seen.get(pair) ?? { answers: 0, decided: 0, net: 0, level: false, skipped: false };
     if (outcome === "skip") entry.skipped = true;
     else {
       entry.answers += 1;
       entry.level = outcome === "equal";
       const lowerWon = (outcome === "left") === (left < right);
-      if (outcome !== "equal") entry.net += lowerWon ? 1 : -1;
+      if (outcome !== "equal") {
+        entry.decided += 1;
+        entry.net += lowerWon ? 1 : -1;
+      }
     }
     seen.set(pair, entry);
   }
@@ -238,9 +241,12 @@ export function nextPair(
       const wrongOrder = normalCdf(-Math.abs(gap) / Math.sqrt(Math.max(variance, 1e-12)));
       // net counts wins for the smaller id; turn it into wins for game i
       const net = past ? (ids[i]! < ids[j]! ? past.net : -past.net) : 0;
-      const rematch = net !== 0 && !past?.level && Math.sign(net) !== order(gap, ratings[i]! - ratings[j]!);
+      const rematch = net !== 0 && !past!.level && Math.sign(net) !== order(gap, ratings[i]! - ratings[j]!);
+      // a rematch is discounted only by the votes that cancelled out: a unanimous upset keeps full weight, a pair
+      // that went back and forth fades like any pair asked that often
+      const repeats = rematch ? past!.decided - Math.abs(net) : (past?.answers ?? 0);
       const exposure = 1 + (recent.get(ids[i]!) ?? 0) + (recent.get(ids[j]!) ?? 0);
-      const value = (rematch ? wrongOrder : wrongOrder / (1 + 2 * (past?.answers ?? 0))) / exposure;
+      const value = wrongOrder / (1 + 2 * repeats) / exposure;
       if (value < OPEN) continue;
       // rank: 0 = the slot this turn is for, 1 = anything else, 2 = the pair just answered
       const slot = !crossTurn || rematch || ratings[i] !== ratings[j] ? 0 : 1;
