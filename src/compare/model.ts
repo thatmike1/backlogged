@@ -23,7 +23,7 @@ export const NU = 1;
 export const OPEN = 0.05;
 /** strengths closer than this are a tie: well above what the solver leaves (its gradient stops under 1e-9) */
 export const TIE = 1e-7;
-/** an "about equal" pair reopens once other votes widen its fitted gap by this much since the answer */
+/** an "about equal" pair reopens once other votes move its fitted gap this far away from level since the answer, further out or across */
 export const WIDEN = 0.25;
 /** a unanimous upset is asked again at full weight for this many votes, then fades */
 export const FIRM = 4;
@@ -110,7 +110,7 @@ function problem(games: readonly Rated[], votes: readonly Vote[]): Problem & { i
   return { n: ids.length, ids, prior: Float64Array.from(games, ({ rating }) => rating), pairs };
 }
 
-/** `strengthsOnly` skips the covariance (an n x n inverse) for callers that read only the means */
+/** `strengthsOnly` skips the covariance (an n x n inverse) and returns it empty, for callers that read only the means */
 export function fit(games: readonly Rated[], votes: readonly Vote[], strengthsOnly = false): Fit {
   const setup = problem(games, votes);
   const { n, ids, prior } = setup;
@@ -200,8 +200,8 @@ export const calibrated = (strength: number) => Math.round(Math.min(10, Math.max
  * RECENT questions. on his shelf most pairs share a rating and score exactly 0.5, so every other answered question
  * prefers pairs rated apart, or a rematch: a pair whose net decided votes disagree with the standings order and
  * whose latest answer was not "about equal"; a rematch is discounted only by the votes that cancelled out. a pair
- * answered "about equal" is skipped unless its fitted gap is past LEVEL and has widened by WIDEN since that answer,
- * when other votes have pulled the two apart; then it comes back as a rematch, discounted by its earlier equals.
+ * answered "about equal" is skipped unless its fitted gap is past LEVEL and has moved WIDEN away from level since that
+ * answer (further out on the same side, or across), when other votes have pulled the two apart; then it comes back as a rematch, discounted by its earlier equals.
  * recent exposure orders the open pairs but does not decide which are open. never offered: a
  * skipped pair; a pair answered "about equal" whose fitted gap is still under LEVEL; any pair scoring under OPEN.
  * `avoid`, the pair just answered (by default the latest answered pair in `history`), is offered only when nothing else is
@@ -271,10 +271,10 @@ export function nextPair(
       if (past?.skipped || (past?.level && Math.abs(gap) < LEVEL)) continue;
       const variance = covariance[i * n + i]! + covariance[j * n + j]! - 2 * covariance[i * n + j]!;
       const wrongOrder = normalCdf(-Math.abs(gap) / Math.sqrt(Math.max(variance, 1e-12)));
-      // he called them about equal, and other votes have since pulled them at least WIDEN further apart than they
-      // were right after that answer: new evidence, so ask again. a gap that was already there is not a reason
-      // (a pair that could not open even at full weight skips the refit)
-      // moved by WIDEN away from level: further out on the same side, or across to the other side
+      // he called them about equal, and other votes have since moved their gap at least WIDEN away from level
+      // compared with right after that answer, further out on the same side or across to the other: new evidence,
+      // so ask again. a gap that was already there is not a reason (a pair that could not open even at full weight
+      // skips the refit)
       const moved = (then: number) => Math.abs(gap - then) >= WIDEN && (Math.abs(gap) > Math.abs(then) || Math.sign(gap) !== Math.sign(then));
       const reopened = !!past?.level && wrongOrder / (1 + 2 * (past.equals - 1)) >= OPEN && moved(gapAfter(past.levelAt, i, j));
       if (past?.level && !reopened) continue;

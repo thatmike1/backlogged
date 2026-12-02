@@ -3,9 +3,10 @@
  *
  *   BACKLOGGED_DB=data/live/work.db npm run sim:compare [-- --runs 40 --seed 1]
  *
- * every run is seeded, and answers and the picker's tie-breaks draw from separate seeded streams, so two versions
- * of the picker see the same simulated Mike (common random numbers): compare them on the same --seed and --runs
- * and a difference is the change, not sampling noise. without BACKLOGGED_DB it uses a synthetic shelf shaped like
+ * every run is seeded. the simulated Mike is the same for two versions on the same --seed and --runs, and the
+ * picker's tie-break stream restarts from the same seed every question, so the comparison is paired (common random
+ * numbers). that narrows the noise without removing it: once two versions pick differently their sessions diverge,
+ * so rerun on a second seed before trusting a small difference. without BACKLOGGED_DB it uses a synthetic shelf shaped like
  * his (many 10s and 9s, one 9.75).
  */
 import { DatabaseSync } from "node:sqlite";
@@ -43,11 +44,11 @@ function shelf(): Rated[] {
 type Asked = { left: number; right: number; outcome: Outcome | "skip" };
 const decided = (history: Asked[]) => history.filter((v): v is Vote => v.outcome !== "skip");
 
-/** one session: `truth` answers each question, decisively when the true gap is at least 0.2 */
-function session(games: Rated[], truth: Map<number, number>, questions: number, picker: () => number, after?: (history: Asked[]) => boolean) {
+/** one session: `truth` answers each question, decisively when the true gap is at least 0.2; `picker(asked)` is the tie-break stream for question `asked` */
+function session(games: Rated[], truth: Map<number, number>, questions: number, picker: (asked: number) => () => number, after?: (history: Asked[]) => boolean) {
   const history: Asked[] = [];
   for (let asked = 0; asked < questions; asked += 1) {
-    const pair = nextPair(fit(games, decided(history)), history, picker);
+    const pair = nextPair(fit(games, decided(history)), history, picker(asked));
     if (!pair) break;
     const [left, right] = pair;
     const gap = truth.get(left)! - truth.get(right)!;
@@ -62,24 +63,25 @@ const games = shelf();
 const nines = games.filter(({ rating }) => rating === 9).map(({ id }) => id);
 const planted = games.find(({ rating }) => rating === 8.5)?.id;
 
-// 1. a game rated too low: one 8.5 truly a 9.25, answers noisy by +-0.15. how many questions until it passes the 9s
+// 1. a game rated too low: one 8.5 truly a 9.25, every true value offset by up to +-0.15 per run. how many questions
+// until it passes the 9s it is truly at least 0.2 above (the ones an honest Mike would not call about equal)
 if (planted !== undefined && nines.length) {
   const passed: number[] = [];
   let short = 0;
   for (let run = 0; run < runs; run += 1) {
     const noise = stream(seed * 1000 + run);
     const truth = new Map(games.map(({ id, rating }) => [id, (id === planted ? 9.25 : rating) + (noise() - 0.5) * 0.3]));
-    const history = session(games, truth, 150, stream(seed * 2000 + run), (asked) => {
-      const ranked = standings(games, decided(asked));
+    const below = nines.filter((id) => truth.get(planted)! - truth.get(id)! >= 0.2);
+    const ahead = (history: Asked[]) => {
+      const ranked = standings(games, decided(history));
       const place = ranked.findIndex(({ id }) => id === planted);
-      return ranked.every(({ id }, index) => !nines.includes(id) || index > place);
-    });
-    const ranked = standings(games, decided(history));
-    const above = ranked.findIndex(({ id }) => id === planted) < ranked.findIndex(({ id }) => nines.includes(id));
-    if (above) passed.push(history.length);
+      return ranked.every(({ id }, index) => !below.includes(id) || index > place);
+    };
+    const history = session(games, truth, 150, (asked) => stream(seed * 2000 + run * 100003 + asked), ahead);
+    if (ahead(history)) passed.push(history.length);
     else short += 1;
   }
-  console.log(`underrated 8.5: passes the 9s after a median of ${median(passed)} questions; ${short} of ${runs} runs short at 150`);
+  console.log(`underrated 8.5: passes the 9s it truly beats after a median of ${median(passed)} questions; ${short} of ${runs} runs short at 150`);
 }
 
 // 2. a long session: the most times one pair comes up in any 30 questions
@@ -88,7 +90,7 @@ if (planted !== undefined && nines.length) {
   for (let run = 0; run < Math.min(runs, 5); run += 1) {
     const noise = stream(seed * 3000 + run);
     const truth = new Map(games.map(({ id, rating }) => [id, rating + (noise() - 0.5) * 0.6]));
-    const history = session(games, truth, 1500, stream(seed * 4000 + run));
+    const history = session(games, truth, 1500, (asked) => stream(seed * 4000 + run * 100003 + asked));
     const keys = history.map(({ left, right }) => (left < right ? `${left}:${right}` : `${right}:${left}`));
     let most = 0;
     keys.forEach((pair, at) => { most = Math.max(most, keys.slice(Math.max(0, at - 29), at + 1).filter((k) => k === pair).length); });
@@ -104,6 +106,6 @@ for (const [label, ratings, truths] of [
   ["three 8s and three 7s, one 7 truly an 8.5", [8, 8, 8, 7, 7, 7], [8, 8, 8, 8.5, 7, 7]],
 ] as [string, number[], number[]][]) {
   const small = ratings.map((rating, index) => ({ id: index + 1, rating }));
-  const history = session(small, new Map(small.map(({ id }, index) => [id, truths[index]!])), 200, stream(seed));
+  const history = session(small, new Map(small.map(({ id }, index) => [id, truths[index]!])), 200, (asked) => stream(seed * 5000 + asked));
   console.log(`small shelf, ${label}: ${history.length} questions before nothing is open`);
 }
