@@ -28,7 +28,7 @@ Compare refines ratings from "which did you enjoy more" votes, so it only takes 
 | --- | --- | --- |
 | `comparison.next` | `{ avoid?: [igdbId, igdbId] }` | `{ pair: { left, right } \| null, ahead, votes, skips, ratedGames, message }`. Cards carry no ratings |
 | `comparison.vote` | `{ left, right, outcome, showing?: [igdbId, igdbId] }` with outcome `left`, `right`, `equal` or `skip` | `{ id, votes, skips, ratedGames, pair, ahead, message }`. Both games need a rating (`404 not_rated`) and a played status (`409 not_played`) |
-| `comparison.undo` | `{}` | `{ undone: { id, outcome, pair } \| null, ahead, votes, skips, ratedGames }`. Removes the latest vote or skip; `ahead` belongs to `undone.pair` |
+| `comparison.undo` | `{ id? }` | `{ undone: { id, outcome, pair } \| null, ahead, votes, skips, ratedGames }`. Removes the latest vote or skip; `ahead` belongs to `undone.pair`. With `id` (the `id` `comparison.vote` returned) it removes that vote only: when it is not the latest (another client voted since, or it is already undone), nothing is removed and the call fails with `409 not_latest_vote`. Without `id` it takes the latest vote, whoever cast it |
 | `comparison.standings` | `{}` | `{ games: [{ rank, igdbId, name, userRating, calibrated, strength, uncertainty, votes }], ... }` |
 
 Votes live in their own `comparisons` table; ratings are never rewritten by them.

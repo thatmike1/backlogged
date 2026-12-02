@@ -549,3 +549,74 @@ test("Escape in Recall clears the draft, so a later Save does not commit it", as
   await expect(toast(page, `Rated ${prism.name} 7.`)).toBeVisible();
   expect(backlogged.entry(prism.igdbId)).toMatchObject({ userRating: 7, notes: null });
 });
+
+test("Compare undo takes back its own vote or nothing, never another client's", async ({ page, request, backlogged }) => {
+  backlogged.addRelatedFixtures(6);
+  await page.goto("/compare");
+  const first = await comparePair(page);
+  await page.keyboard.press("ArrowLeft");
+  await nextComparePair(page, first);
+  await expect.poll(() => backlogged.comparisons()).toEqual([{ left: first[0], right: first[1], outcome: "left" }]);
+  // another tab answers a pair of its own
+  const next = await (await request.post("/api/actions/comparison.next", { data: { avoid: first } })).json();
+  const theirs = [next.result.pair.left.igdbId, next.result.pair.right.igdbId] as [number, number];
+  await expect(await request.post("/api/actions/comparison.vote", { data: { left: theirs[0], right: theirs[1], outcome: "equal" } })).toBeOK();
+
+  await page.keyboard.press("u");
+  await expect(toast(page, "Couldn’t take back")).toContainText("another tab or client answered after it, so nothing was taken back");
+  expect(backlogged.comparisons()).toEqual([
+    { left: first[0], right: first[1], outcome: "left" },
+    { left: theirs[0], right: theirs[1], outcome: "equal" },
+  ]);
+  // the deck is on the server's word again
+  await expect(page.getByText(/^2 votes across 7 games/)).toBeVisible();
+});
+
+test("an answer given while the previous vote is still on its way is posted after he leaves Compare", async ({ page, backlogged }) => {
+  backlogged.addRelatedFixtures(6);
+  let release!: () => void;
+  const held = new Promise<void>(resolve => { release = resolve; });
+  let calls = 0;
+  await page.route("**/api/actions/comparison.vote", async route => {
+    calls += 1;
+    if (calls === 1) await held;
+    await route.continue();
+  });
+  await page.goto("/compare");
+  const first = await comparePair(page);
+  await page.keyboard.press("ArrowLeft");
+  const second = await nextComparePair(page, first);
+  // the look-ahead for this pair rides on the held reply, so this answer waits on it
+  await page.keyboard.press("ArrowRight");
+  await page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "Shelf" }).click();
+  await expect(page).toHaveURL(/\/shelf$/);
+  release();
+  await expect.poll(() => backlogged.comparisons()).toEqual([
+    { left: first[0], right: first[1], outcome: "left" },
+    { left: second[0], right: second[1], outcome: "right" },
+  ]);
+  // coming back shows the server's word, with both answers in it
+  await page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "Compare" }).click();
+  await expect(page.getByText(/^2 votes across 7 games/)).toBeVisible();
+  const now = await comparePair(page);
+  expect([first.join(), second.join()]).not.toContain(now.join());
+});
+
+test("a vote that fails after he left Compare still reaches him as a toast", async ({ page, backlogged }) => {
+  backlogged.addRelatedFixtures(6);
+  let release!: () => void;
+  const held = new Promise<void>(resolve => { release = resolve; });
+  await page.route("**/api/actions/comparison.vote", async route => {
+    await held;
+    await route.fulfill({ status: 500, json: { error: { message: "Synthetic outage" } } });
+  }, { times: 1 });
+  await page.goto("/compare");
+  const first = await comparePair(page);
+  await page.keyboard.press("ArrowLeft");
+  await nextComparePair(page, first);
+  await page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "Shelf" }).click();
+  await expect(page).toHaveURL(/\/shelf$/);
+  release();
+  await expect(toast(page, "Couldn’t record")).toContainText("Open Compare to see where things stand.");
+  expect(backlogged.comparisons()).toEqual([]);
+});

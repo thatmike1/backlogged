@@ -1,10 +1,13 @@
 // Compare's deck: the pair on screen, the answers he has given, and the votes on their way to the
 // server. the server looks one answer ahead (`ahead[answer]` is the pair that follows each answer),
 // so an answer shows the next pair at once and the vote is posted behind it. votes and undos go out
-// strictly one at a time in the order he gave them. anything the server answers that does not match
+// strictly one at a time in the order he gave them, and an undo names the vote it takes back, so the
+// server refuses instead of taking another tab's. anything the server answers that does not match
 // what the page assumed resets the deck to the server's word and says so; nothing is retried, so a
-// vote is never recorded twice.
-import { action, errorMessage } from './api';
+// vote is never recorded twice. closing the page does not drop an answer: the deck keeps posting
+// its queue (compare-outbox.ts), and a failure after that still reaches him as a toast.
+import { action, errorMessage, failureCode } from './api';
+import { track } from './compare-outbox';
 import type { Ahead, CompareNext, CompareProgress, CompareUndo, Outcome, Pair } from './queries';
 
 /** how the previous pair left the screen, so the page can animate the swap */
@@ -43,8 +46,10 @@ interface Shown {
   key: number;
 }
 
-type Vote = { kind: 'vote'; pair: Pair; outcome: Outcome; showing: Pair | null; key: number };
-type Undo = { kind: 'undo'; expect: { pair: Pair; outcome: Outcome } | null; key: number };
+/** `id` is the server's id for the vote, once it has answered */
+type Vote = { kind: 'vote'; pair: Pair; outcome: Outcome; showing: Pair | null; key: number; id?: number };
+/** `vote` is the vote this undo takes back; null for an answer from an earlier visit, which only the server knows */
+type Undo = { kind: 'undo'; expect: { pair: Pair; outcome: Outcome } | null; vote: Vote | null; key: number };
 type Op = Vote | Undo;
 
 export const noneLeft = 'No close calls left: every pair is answered, skipped or clearly apart. Rating more games opens new ones.';
@@ -124,7 +129,7 @@ export class CompareDeck {
   private exit: Exit = 'reset';
   private started = false;
   /** answered pairs, newest last, each with the look-ahead it had; one per vote the server holds or will hold */
-  private trail: { shown: Shown; outcome: Outcome }[] = [];
+  private trail: { shown: Shown; outcome: Outcome; vote: Vote }[] = [];
   private queue: Op[] = [];
   private running = false;
   /** counts as of the last answer from the server */
@@ -138,6 +143,7 @@ export class CompareDeck {
   private listeners = new Set<() => void>();
   private view: DeckView;
   private keyCounter = 0;
+  /** the page has closed: the queue still goes out, but nothing is shown and only failures are said */
   private disposed = false;
 
   constructor(private events: DeckEvents, private post: Post = action) {
@@ -175,9 +181,23 @@ export class CompareDeck {
     return { pair: this.shown.pair, ahead: this.shown.ahead, message: this.shown.message, ...this.server };
   }
 
+  /** true while answers he gave are not yet confirmed by the server, including one held for its look-ahead */
+  hasUnsent() {
+    return this.queue.length > 0 || this.held !== null;
+  }
+
+  /**
+   * the page has closed. an answer held for its look-ahead goes into the queue as it is, and the queue keeps
+   * going out in order; the next visit waits for it (compare-outbox.ts)
+   */
   dispose() {
+    if (this.held && this.shown.pair && this.visible === this.shown.key) {
+      this.queue.push({ kind: 'vote', pair: this.shown.pair, outcome: this.held, showing: null, key: this.shown.key });
+    }
+    this.held = null;
     this.disposed = true;
     this.listeners.clear();
+    void this.pump();
   }
 
   answer(outcome: Outcome) {
@@ -194,9 +214,11 @@ export class CompareDeck {
       void loadCovers(next).then(() => this.resume());
       return;
     }
-    this.trail.push({ shown: this.shown, outcome });
+    const vote: Vote = { kind: 'vote', pair, outcome, showing: next, key };
+    this.trail.push({ shown: this.shown, outcome, vote });
     this.show({ pair: next, ahead: undefined, message: next ? null : noneLeft }, outcome);
-    this.enqueue({ kind: 'vote', pair, outcome, showing: next, key: this.shown.key });
+    vote.key = this.shown.key;
+    this.enqueue(vote);
   }
 
   undo() {
@@ -206,14 +228,14 @@ export class CompareDeck {
     if (entry) {
       // the answered pair and its look-ahead are still here: show it at once, take the vote back behind it
       this.show(entry.shown, 'undo');
-      this.enqueue({ kind: 'undo', expect: { pair: entry.shown.pair!, outcome: entry.outcome }, key: this.shown.key });
+      this.enqueue({ kind: 'undo', expect: { pair: entry.shown.pair!, outcome: entry.outcome }, vote: entry.vote, key: this.shown.key });
       this.events.info(`Took back: ${said[entry.outcome](entry.shown.pair!)}.`);
       return;
     }
     if (this.total() === 0) return;
     // an answer from an earlier visit: only the server knows its pair
     this.waiting = true;
-    this.enqueue({ kind: 'undo', expect: null, key: this.shown.key });
+    this.enqueue({ kind: 'undo', expect: null, vote: null, key: this.shown.key });
     this.emit();
   }
 
@@ -273,18 +295,30 @@ export class CompareDeck {
     void this.pump();
   }
 
-  private async pump() {
+  private pump() {
     if (this.running) return;
     this.running = true;
-    while (this.queue.length && !this.disposed) {
+    track(this.drain().finally(() => { this.running = false; }));
+  }
+
+  /** posts the queue one op at a time, whether or not the page is still open */
+  private async drain() {
+    while (this.queue.length) {
       const op = this.queue[0]!;
       try {
-        const result = op.kind === 'vote'
-          ? await this.post<CompareNext & { id: number }>('comparison.vote', {
+        let result: CompareProgress;
+        if (op.kind === 'vote') {
+          const voted = await this.post<CompareNext & { id: number }>('comparison.vote', {
             left: op.pair.left.igdbId, right: op.pair.right.igdbId, outcome: op.outcome,
             ...(op.showing ? { showing: ids(op.showing) } : {}),
-          })
-          : await this.post<CompareUndo>('comparison.undo', {});
+          });
+          op.id = voted.id;
+          result = voted;
+        } else {
+          // the vote it takes back went out first (the queue is in order), so its id is known
+          if (op.vote && op.vote.id === undefined) throw new Error('The answer to take back was never recorded.');
+          result = await this.post<CompareUndo>('comparison.undo', op.vote ? { id: op.vote.id } : {});
+        }
         this.queue.shift();
         this.server = progressOf(result);
         this.events.recorded();
@@ -296,12 +330,11 @@ export class CompareDeck {
       }
       this.emit();
     }
-    this.running = false;
   }
 
   private voted(op: Vote, result: CompareNext) {
-    // the page has moved on (an undo is queued behind this vote): its look-ahead is no longer needed
-    if (op.key !== this.shown.key) return;
+    // the page has moved on (an undo is queued behind this vote, or the page closed): its look-ahead is no longer needed
+    if (op.key !== this.shown.key || this.disposed) return;
     if (samePair(result.pair, op.showing)) return this.setAhead(result.pair ? result.ahead : null);
     if (!op.showing) {
       // the page guessed nothing was left; the server found another pair
@@ -313,6 +346,7 @@ export class CompareDeck {
 
   private undone(op: Undo, result: CompareUndo) {
     const back = result.undone;
+    if (this.disposed) return;
     if (op.expect) {
       if (back?.pair && back.outcome === op.expect.outcome && sameGames(back.pair, op.expect.pair)) return;
       void this.refetch('The server took back a different answer than this page expected, so here is where things stand.');
@@ -336,18 +370,23 @@ export class CompareDeck {
     const dropped = this.queue.splice(0).length;
     const after = dropped ? ` ${dropped === 1 ? 'The answer after it was' : `The ${dropped} answers after it were`} not sent.` : '';
     const reason = errorMessage(failure).replace(/[.!?]?$/, '.');
-    const truth = await this.refetch();
+    // with the page closed there is nothing to reset; the next visit asks the server afresh
+    const truth = this.disposed ? null : await this.refetch();
+    const stand = this.disposed ? ' Open Compare to see where things stand.' : ' Here is where things stand.';
     // a lost reply can hide a write that went through: the server's count tells which
     const landed = truth !== null && truth.votes + truth.skips === before + (op.kind === 'vote' ? 1 : -1);
     if (op.kind === 'vote') {
       const answer = said[op.outcome](op.pair);
       this.events.error(landed
-        ? `The reply got lost, but the server did record ${answer}.${after} Here is where things stand.`
-        : `Couldn’t record ${answer}: ${reason}${after} Here is where things stand.`);
+        ? `The reply got lost, but the server did record ${answer}.${after}${stand}`
+        : `Couldn’t record ${answer}: ${reason}${after}${stand}`);
+    } else if (failureCode(failure) === 'not_latest_vote') {
+      const answer = op.expect ? said[op.expect.outcome](op.expect.pair) : 'your last answer';
+      this.events.error(`Couldn’t take back ${answer}: another tab or client answered after it, so nothing was taken back.${after}${stand}`);
     } else {
       this.events.error(landed
-        ? `The reply got lost, but the server did take back your last answer.${after} Here is where things stand.`
-        : `Couldn’t take back your last answer: ${reason}${after} Here is where things stand.`);
+        ? `The reply got lost, but the server did take back your last answer.${after}${stand}`
+        : `Couldn’t take back your last answer: ${reason}${after}${stand}`);
     }
   }
 
@@ -375,7 +414,7 @@ export class CompareDeck {
     this.waiting = false;
     this.server = progressOf(truth);
     this.show({ pair: truth.pair, ahead: truth.pair ? truth.ahead : null, message: truth.message }, 'reset');
-    if (message) this.events.info(message);
+    if (message && !this.disposed) this.events.info(message);
   }
 
   private snapshot(): DeckView {
