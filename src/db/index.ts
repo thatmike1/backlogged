@@ -13,7 +13,7 @@ import type {
   RecommendationResponse,
   LibraryFilters,
 } from "../types/index.js";
-import { schema } from "./schema.js";
+import { additions, schema } from "./schema.js";
 import { emptyMetadata, gameMetadata, type GameData } from "../types/index.js";
 
 const SEED_PATH = fileURLToPath(new URL("../../backlogged.db", import.meta.url));
@@ -68,6 +68,7 @@ export function getDb(path = process.env.BACKLOGGED_DB ?? DB_PATH): DatabaseSync
       chmodSync(backup, 0o600);
     }
     if (!hasMetadata()) transaction(db, () => db.exec(schema));
+    db.exec(additions);
     return db;
   } catch (error) {
     db.close();

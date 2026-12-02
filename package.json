@@ -17,7 +17,7 @@
     "db:init": "tsx src/db/init.ts",
     "typecheck": "tsc --noEmit",
     "start": "tsx server/index.ts",
-    "test": "tsx --test server/access.test.ts src/actions.test.ts discovery/actions.test.ts taste/taste.test.mjs taste/robustness.test.mjs taste/linear-probe.test.mjs",
+    "test": "tsx --test server/access.test.ts src/actions.test.ts src/compare/compare.test.ts discovery/actions.test.ts taste/taste.test.mjs taste/robustness.test.mjs taste/linear-probe.test.mjs",
     "eval:taste": "node taste/eval.mjs",
     "test:e2e": "playwright test",
     "shots": "node docs/run/shoot.mjs",

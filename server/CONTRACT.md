@@ -22,6 +22,17 @@ Other actions cover library statistics (`library.stats {}`), local title search 
 
 IGDB game results include developer and franchise names and separate critic and community ratings when available. `game.backfill` returns `{ requested, updated, missing }` from the completed job. `missing` lists IDs IGDB did not return. By default backfill skips games that already have expanded metadata. Send `refresh: true` to fetch those again.
 
+Compare refines ratings from "which did you enjoy more" votes. The model is in [docs/compare-model.md](../docs/compare-model.md).
+
+| Action | Flat input | Result |
+| --- | --- | --- |
+| `comparison.next` | `{ avoid?: [igdbId, igdbId] }` | `{ pair: { left, right } \| null, votes, skips, ratedGames, message }`. Cards carry no ratings |
+| `comparison.vote` | `{ left, right, outcome }` with outcome `left`, `right`, `equal` or `skip` | `{ id, votes, skips, ratedGames }`. Both games need a rating |
+| `comparison.undo` | `{}` | `{ undone: { id, outcome, pair } \| null, votes, skips, ratedGames }`. Removes the latest vote or skip |
+| `comparison.standings` | `{}` | `{ games: [{ rank, igdbId, name, userRating, calibrated, strength, uncertainty, votes }], ... }` |
+
+Votes live in their own `comparisons` table; ratings are never rewritten by them.
+
 Discover, Recall, taste profile and game-fit inputs are in the [discovery contract](../discovery/CONTRACT.md). All registered actions share HTTP, CLI, MCP, validation and change events.
 
 `library.add` accepts `ifAbsent: true` to refuse a duplicate. `library.update` and `library.remove` accept an optional `expected` block with field values to compare atomically before saving. For example, an update that undoes a rating can require the ID and the rating it is undoing while leaving notes alone. A conflict returns `409 library_changed`. `library.remove` with `returnSnapshot: true` returns a snapshot for `library.restore`, which refuses to replace a newer entry.

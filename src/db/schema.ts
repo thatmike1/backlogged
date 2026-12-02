@@ -81,6 +81,21 @@ CREATE INDEX IF NOT EXISTS idx_recommendation_log_response ON recommendation_log
 `;
 
 /**
+ * tables added after the first schema; every open runs these, so older databases pick them up.
+ * comparisons hold Compare votes apart from the ratings they calibrate.
+ */
+export const additions = `
+CREATE TABLE IF NOT EXISTS comparisons (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  left_game_id INTEGER NOT NULL REFERENCES games(id) ON DELETE CASCADE,
+  right_game_id INTEGER NOT NULL REFERENCES games(id) ON DELETE CASCADE,
+  outcome TEXT NOT NULL CHECK (outcome IN ('left', 'right', 'equal', 'skip')),
+  created_at TEXT DEFAULT CURRENT_TIMESTAMP,
+  CHECK (left_game_id <> right_game_id)
+);
+`;
+
+/**
  * default categories to seed the database with
  */
 export const defaultCategories = [

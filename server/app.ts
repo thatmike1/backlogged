@@ -8,6 +8,7 @@ import { ActionError } from "oneset";
 import { doors } from "oneset/doors";
 import { createDiscovery } from "../discovery/actions.js";
 import { createBackloggedRegistry } from "../src/actions.js";
+import { createComparison } from "../src/compare/actions.js";
 
 const defaultWeb = fileURLToPath(new URL("../web/dist/", import.meta.url));
 const types = new Map([
@@ -86,11 +87,11 @@ export function createBackloggedServer(store: DatabaseSync, options: {
   const web = resolve(webRoot);
   const discovery = createDiscovery(store, fetchDiscovery);
   const registry = createBackloggedRegistry(store, {
-    source, cachedGame: discovery.findGame, extend: () => discovery.actions,
+    source, cachedGame: discovery.findGame, extend: () => [...discovery.actions, ...createComparison(store)],
   });
   const handle = doors(registry, {
     name: "backlogged",
-    instructions: "Read the personal game library with library_list. Use game_search and game_detail for IGDB IDs. Use discovery_get for new picks, taste_profile for favorite signals, and recall_batch for quick rating queues. Check recommendation_history before logging agent suggestions. Change the library only on request.",
+    instructions: "Read the personal game library with library_list. Use game_search and game_detail for IGDB IDs. Use discovery_get for new picks, taste_profile for favorite signals, recall_batch for games not on the shelf yet and recall_unrated for shelf games still missing a rating or a clear play status. comparison_next, comparison_vote and comparison_undo run Compare, which refines ratings from which-did-you-enjoy-more votes; comparison_standings shows the calibrated order. Check recommendation_history before logging agent suggestions. Change the library only on request.",
     when: "Use for the user's Backlogged game library, IGDB search, and game recommendations.",
     quiet: true,
     origins: [

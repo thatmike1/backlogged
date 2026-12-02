@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { BrowserRouter, Link, NavLink, Navigate, Route, Routes } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { errorMessage, type Game } from './backlogged/api';
+import { Compare } from './backlogged/compare';
 import { Discover } from './backlogged/discover';
 import { Recall } from './backlogged/recall';
 import { GamePage } from './backlogged/game-page';
@@ -33,6 +34,7 @@ function AppShell() {
         <NavLink to="/" end>Discover</NavLink>
         <NavLink to="/shelf">Shelf</NavLink>
         <NavLink to="/recall">Recall</NavLink>
+        <NavLink to="/compare">Compare</NavLink>
       </nav>
       <GameSearch ready={library.data !== undefined} entries={entries} pending={library.pending} add={game => void library.change(game, { status: 'backlog' })} onRate={onRate} />
       {library.data && <div className="library-counts" aria-label="Library totals">
@@ -49,6 +51,7 @@ function AppShell() {
       <Route path="/shelf" element={<Shelf entries={entries} onRate={onRate} />} />
       <Route path="/game/:igdbId" element={<GamePage entries={entries} pending={library.pending} onRate={onRate} onChange={library.change} />} />
       <Route path="/recall" element={<Recall entries={entries} pending={library.pending} onChange={library.change} onRate={onRate} />} />
+      <Route path="/compare" element={<Compare />} />
       <Route path="*" element={<main id="main-content" className="empty-content"><h1>Page not found</h1><Link to="/">Go to Discover</Link></main>} />
     </Routes>}
     {target && <RateDialog key={target.game.igdbId} target={target} entry={entry} forcedStatus={target.forcedStatus} pending={library.pending.has(target.game.igdbId)} onClose={() => setTarget(undefined)} onSave={fields => library.change(target.game, fields)} notice={notice?.gameId === target.game.igdbId && <div className="rate-notice" role={notice.error ? 'alert' : 'status'}>{noticeActions}</div>} />}
