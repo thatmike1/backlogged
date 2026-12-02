@@ -1,5 +1,7 @@
 # Franchise-held-out taste evaluation
 
+Every stored rating moved down one point on 2 Dec 2026, and the eval's cut points moved with it (`LOVED_RATING` and `LOW_RATING` in `src/scale.mjs`): the favourites are now rated 8 or higher and the low ratings 5 or lower, the same games as 9+ and ≤6 before, and every score below is unchanged.
+
 The live blend reached **0.728 AUC and 0.611 NDCG@10** on the main comparison with linked games held together. Genre alone reached 0.620 and 0.519. On the same public metadata with the original ID folds, the live blend scored 0.778 and 0.704. The harder split lowers the estimate while preserving a lead over the genre baseline.
 
 Each cell reports mean fold AUC / NDCG@10. “Fixed” uses the existing `backlogged-v1` fold assignment with this run's public-field snapshot.
@@ -11,7 +13,7 @@ Each cell reports mean fold AUC / NDCG@10. “Fixed” uses the existing `backlo
 | Taste only | 0.778 / 0.719 | 0.718 / **0.619** | **0.752 / 0.713** | 0.494 / 0.895 |
 | Live blend | 0.778 / 0.704 | **0.728** / 0.611 | 0.722 / 0.628 | 0.801 / 0.961 |
 
-The main comparison uses 43 favorites and 86 skips or ratings of 6 or lower. Skip only uses 72 negatives. Played only uses 10 negatives, two per fold, so each low-rated game can move AUC substantially and favorites dominate the top ten. The grouped live blend's main AUC ranged from 0.640 to 0.796 and its NDCG@10 from 0.455 to 0.713. It beat genre in four folds on AUC and three on NDCG@10. Its 0.010 mean AUC lead over taste alone came with a 0.007 mean NDCG@10 loss.
+The main comparison uses 43 favorites and 86 skips or ratings of 5 or lower. Skip only uses 72 negatives. Played only uses 10 negatives, two per fold, so each low-rated game can move AUC substantially and favorites dominate the top ten. The grouped live blend's main AUC ranged from 0.640 to 0.796 and its NDCG@10 from 0.455 to 0.713. It beat genre in four folds on AUC and three on NDCG@10. Its 0.010 mean AUC lead over taste alone came with a 0.007 mean NDCG@10 loss.
 
 ## Fold check
 

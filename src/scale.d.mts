@@ -19,6 +19,8 @@ export function tierFor(rating: number): Tier;
 export const NEUTRAL_RATING: number;
 export const FAVORITE_RATING: number;
 export const CANON_RATING: number;
+export const LOVED_RATING: number;
+export const LOW_RATING: number;
 
 export const statuses: readonly Status[];
 export const statusLabel: Readonly<Record<Status, string>>;

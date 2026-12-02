@@ -12,11 +12,11 @@ test('re-fit follows the latest state for a game while keeping every library sta
   const want = game(3, 'Wind Orchard');
   const missingRating = game(4, 'Copper Ledger');
   const candidate = game(5, 'Brass Wings', { keywords: ['Clockwork birds'], genres: ['Puzzle'] });
-  const library = [row(anchor, 'played', 10), row(unrelated, 'skipped'), row(want, 'wishlist'), row(missingRating, 'playing')];
+  const library = [row(anchor, 'played', 9), row(unrelated, 'skipped'), row(want, 'wishlist'), row(missingRating, 'playing')];
   const candidates = [unrelated, anchor, want, missingRating, candidate, candidate];
 
   const first = rankGames(fitTaste(library), candidates).ranked;
-  const updated = rankGames(fitTaste([...library, row(anchor, 'dropped', 4)]), candidates).ranked;
+  const updated = rankGames(fitTaste([...library, row(anchor, 'dropped', 3)]), candidates).ranked;
   assert.deepEqual(first.map(pick => pick.id), [5]);
   assert.ok(first[0].tasteScore > 0);
   assert.ok(updated[0].tasteScore < 0);
@@ -31,7 +31,7 @@ test('skip, want, unrated play and low played rating carry different evidence', 
   assert.ok(score('wishlist') > 0);
   assert.equal(score('playing'), 0);
   assert.ok(score('skipped') < 0);
-  assert.ok(score('played', 5) < score('skipped'));
+  assert.ok(score('played', 4) < score('skipped'));
   assert.ok(score('dropped') < score('skipped'));
 });
 
@@ -45,16 +45,16 @@ test('reasons cite only real named overlaps and source ratings', () => {
     genres: ['Simulation'],
   });
   const otherFavorite = game(5, 'Wind Orchard', { genres: ['Simulation'] });
-  const library = [row(favorite, 'played', 9.5), row(wanted, 'backlog'), row(dropped, 'dropped', 9), row(otherFavorite, 'played', 8)];
+  const library = [row(favorite, 'played', 8.5), row(wanted, 'backlog'), row(dropped, 'dropped', 8), row(otherFavorite, 'played', 7)];
   const { ranked } = rankGames(fitTaste(library), [candidate]);
   const reasons = ranked[0].reasons;
   assert.equal(reasons.length, 2);
   assert.deepEqual(reasons.map(reason => reason.source), [
-    { id: 1, name: 'Tin Lighthouse', rating: 9.5 },
-    { id: 5, name: 'Wind Orchard', rating: 8 },
+    { id: 1, name: 'Tin Lighthouse', rating: 8.5 },
+    { id: 5, name: 'Wind Orchard', rating: 7 },
   ]);
-  assert.match(reasons[0].text, /Tin Lighthouse.*9\.5\/10/);
-  assert.match(reasons[1].text, /Wind Orchard.*8\/10/);
+  assert.match(reasons[0].text, /Tin Lighthouse.*8\.5\/10/);
+  assert.match(reasons[1].text, /Wind Orchard.*7\/10/);
   assert.equal(ranked[0].confidence, 'low');
 });
 
@@ -114,19 +114,19 @@ test('quality shrinks small counts and accepts the legacy combined and separate 
 
 test('folds are deterministic under shuffling and each game is held out once', () => {
   const entries = Array.from({ length: 10 }, (_, index) => [
-    row(game(index + 1, 'Positives'), 'played', 9),
+    row(game(index + 1, 'Positives'), 'played', 8),
     row(game(index + 11, 'Negatives'), 'skipped'),
-    row(game(index + 21, 'Low ratings'), 'played', 6),
+    row(game(index + 21, 'Low ratings'), 'played', 5),
   ]).flat();
   const folds = assignFolds(entries);
   assert.deepEqual(assignFolds([...entries].reverse()), folds);
   for (const fold of folds) {
     assert.equal(fold.length, 6);
-    assert.equal(fold.filter(entry => entry.userRating === 9).length, 2);
+    assert.equal(fold.filter(entry => entry.userRating === 8).length, 2);
     assert.equal(fold.filter(entry => entry.status === 'skipped').length, 2);
   }
   assert.equal(new Set(folds.flat().map(entry => entry.game.igdbId)).size, entries.length);
-  assert.equal(evaluate(entries)['9+ vs skipped or <=6'].models.model.auc, 0.5);
+  assert.equal(evaluate(entries)['8+ vs skipped or <=5'].models.model.auc, 0.5);
 });
 
 test('AUC and NDCG handle perfect, reversed and tied rankings at cutoff', () => {
@@ -139,11 +139,11 @@ test('AUC and NDCG handle perfect, reversed and tied rankings at cutoff', () => 
 test('conflicting neighbors lower confidence even when metadata overlap is strong', () => {
   const metadata = { genres: ['Strategy'], themes: ['Historic'], franchises: ['Cinderford'], keywords: ['Town planning'] };
   const training = Array.from({ length: 10 }, (_, index) =>
-    row(game(index + 1, 'Town Archive', metadata), 'played', 10));
+    row(game(index + 1, 'Town Archive', metadata), 'played', 9));
   const candidate = game(11, 'Harbor Office', metadata);
   const score = library => rankGames(fitTaste(library), [candidate]).ranked[0];
   const positive = score(training);
-  const split = score(training.map((entry, index) => index < 5 ? { ...entry, userRating: 5 } : entry));
+  const split = score(training.map((entry, index) => index < 5 ? { ...entry, userRating: 4 } : entry));
   assert.equal(positive.confidence, 'moderate');
   assert.equal(split.confidence, 'low');
   assert.equal(split.evidence.matchingGames, positive.evidence.matchingGames);
@@ -168,11 +168,11 @@ test('Discover caps repeated franchises and looks outside them for a wildcard', 
 test('fit cautions name an actual low-rated match when signed evidence is negative', () => {
   const disliked = game(1, 'Old Bastion', { genres: ['Strategy'], themes: ['Medieval'] });
   const similar = game(2, 'Border Fort', { genres: ['Strategy'], themes: ['Medieval'] });
-  const model = fitTaste([row(disliked, 'played', 4)]);
+  const model = fitTaste([row(disliked, 'played', 3)]);
   const fit = rankGames(model, [similar], { includeCautions: true }).ranked[0];
   assert.ok(fit.tasteScore < 0);
   assert.deepEqual(fit.reasons, []);
-  assert.deepEqual(fit.cautions[0].source, { id: 1, name: 'Old Bastion', rating: 4 });
+  assert.deepEqual(fit.cautions[0].source, { id: 1, name: 'Old Bastion', rating: 3 });
 });
 
 
@@ -180,7 +180,7 @@ test('an exploratory wildcard favors another franchise over a direct sequel to a
   const favorite = game(1, 'Clock Village', { franchises: ['Clock Village'], genres: ['Adventure'] });
   const sequel = game(2, 'Clock Village II', { franchises: ['Clock Village'], genres: ['Adventure'] });
   const other = game(3, 'Lamp Orchard', { franchises: ['Lamp Orchard'], genres: ['Adventure'] });
-  const model = fitTaste([row(favorite, 'played', 10)]);
+  const model = fitTaste([row(favorite, 'played', 9)]);
   assert.equal(rankGames(model, [sequel, other], { limit: 0, maxPerFranchise: 2 }).wildcard.id, 3);
   assert.equal(rankGames(model, [sequel], { limit: 0, maxPerFranchise: 2 }).wildcard.id, 2);
   const noFranchise = [{ ...sequel, franchises: [] }, other];

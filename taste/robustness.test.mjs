@@ -2,19 +2,19 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { assignFranchiseFolds, franchiseGroups } from './robustness.mjs';
 
-const game = (igdbId, fields = {}, status = 'played', userRating = 9) =>
+const game = (igdbId, fields = {}, status = 'played', userRating = 8) =>
   ({ game: { igdbId, ...fields }, status, userRating });
 const ids = rows => rows.map(row => row.game.igdbId);
 
 const library = [
   game(1, { franchises: ['Ａrcade'] }),
   game(2, { franchises: [' arcade ', 'Relay'] }, 'skipped', null),
-  game(3, { franchises: [{ name: 'relay' }] }, 'played', 5),
+  game(3, { franchises: [{ name: 'relay' }] }, 'played', 4),
   game(4, { versionParentId: 3 }),
   game(5, { parentGameId: 500, developers: ['Studio'] }, 'skipped', null),
   game(6, { versionParentId: 500 }),
   game(7, { developers: ['Studio'] }),
-  game(8, { franchises: ['Other'] }, 'played', 6),
+  game(8, { franchises: ['Other'] }, 'played', 5),
   game(9, { parentGameId: 9 }),
   game(10, {}, 'skipped', null),
   game(11, {}),

@@ -6,6 +6,7 @@ import * as db from "../src/db/index.js";
 import { knownGames, uniqueEditions } from "./editions.js";
 import { gameMetadata, type Game, type GameData, type LibraryEntryWithGame } from "../src/types/index.js";
 import { fitTaste, qualityPrior, rankGames, type TastePick, type TasteReason } from "../taste/index.mjs";
+import { FAVORITE_RATING } from "../src/scale.mjs";
 import {
   catalogDeadline, catalogQuery, connectionsQuery, createCatalog, genreQuery, idQuery, recentGenreQuery, uniqueGames, varietyQuery, yearQuery,
   type PublicGame,
@@ -38,7 +39,7 @@ function publicFromDb({ id: _id, createdAt: _createdAt, updatedAt: _updatedAt, .
 
 function favoriteGames(entries: { game: PublicGame; status: LibraryEntryWithGame["status"]; userRating: number | null }[]) {
   return entries.flatMap(({ game, status, userRating }) =>
-    (status === "played" || status === "playing") && userRating !== null && userRating >= 8
+    (status === "played" || status === "playing") && userRating !== null && userRating >= FAVORITE_RATING
       ? [{ game, userRating }]
       : [],
   ).sort((a, b) => b.userRating - a.userRating || a.game.igdbId - b.game.igdbId);
