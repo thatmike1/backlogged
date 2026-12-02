@@ -55,3 +55,16 @@ sqlite3 -readonly data/backlogged.db \
 ## Limits
 
 These 189 entries reflect one person's recalled and preselected library. A skip records interest before play, while a low rating records an experience with the game. Catalog-wide behavior, wildcard usefulness and future enjoyment need feedback from real discovery sessions. The fixed folds are a regression benchmark, so repeated tuning on them would make subsequent gains optimistic. The live blend's primary AUC varied from 0.603 to 0.750 across these folds.
+
+## Night 1 enriched run
+
+The oneset CLI backfilled all 189 games on the ignored working copy. The metadata-only overlay above then verified the same fixed folds and fitted label counts. The committed seed remained byte-identical. Enriched metadata raises the live blend from 0.687 to 0.776 AUC on the main comparison. All results below keep the same prior weight and folds.
+
+| Scorer | 9+ vs skipped or ≤6 | 9+ vs skipped | 9+ vs played ≤6 |
+| --- | ---: | ---: | ---: |
+| Public quality only | 0.568 / 0.442 | 0.535 / 0.449 | **0.849 / 0.977** |
+| Genre average | 0.642 / 0.559 | 0.672 / 0.638 | 0.417 / 0.873 |
+| Taste only | 0.775 / **0.719** | **0.797 / 0.783** | 0.632 / 0.930 |
+| Live blend | **0.776** / 0.695 | 0.776 / 0.742 | 0.810 / 0.960 |
+
+Scores are mean fold AUC / NDCG@10. The primary comparison still has more than eight times as many negatives as the played-only comparison. As in the seed run, the default keeps the public-quality prior because the played-only signal is useful for ranking candidates of similar taste fit.

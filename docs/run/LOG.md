@@ -17,3 +17,25 @@ All times are Europe/Prague. The run is on `night-1` in the laptop checkout.
 - `npm run build` and the five action/migration tests passed. The generated oneset CLI backfilled 189 of 189 games on the live copy with no missing IDs. Read-only SQLite comparisons showed that all library, category, category membership and recommendation history rows still match the seed. The seed object hash is unchanged.
 - The isolated action server and browser checks wrote only to ignored data. Local startup and build emit a `tsx` deprecation warning on Node 26 and an old Browserslist data warning. Neither stopped the checks.
 - Next: integrate the offline model, candidate pool, Discover and Recall, then recheck the first checkpoint in a fresh Sol review.
+
+## 01:20 · Discover, Recall and game details are wired
+
+- Discover uses the same oneset action as scripts and agents. A live read on port 1370 returned six unlisted ranked games with rated-game reasons and a separate wildcard. Recall supports favorites, year and genre. Game details lead back into discovery through related titles and linked fit evidence.
+- Added development port alignment, a load guard against editing an incomplete list, conditional field-scoped undo, exact remove/restore snapshots, and oneset live change handling. The new action regressions passed. The browser regression suite is being completed against a separate in-memory library.
+- The first integrated capture passed viewport checks for all four routes at 2560px, 1600px and 390px. The capture script checked that the served labels and notes match the published seed before writing public files. The 12 design comps are also checked in.
+- The enriched fixed-fold judge scored 0.776 AUC / 0.695 NDCG@10 against the same seed labels. Independent behavioral and visual reviews are in progress.
+- A plain background shell launch was reaped after the command ended. The loopback app now runs in its own session with stdout in ignored `data/server-1370.log`; health stayed green in a separate command.
+- Risk before removing obsolete frontend files: the live router now uses `web/src/backlogged/` only. Check import references, remove the disconnected Express-era UI and its unused dependencies, and run build and browser regressions. Git retains the old implementation in `main`.
+
+## 01:26 · Candidate and test fixes
+
+- The design review found alternate editions of already saved Hitman, GTA V, and The Witcher 3 in the initial Discover captures. Added IGDB version-parent matching, a narrow edition-title fallback, and a two-picks-per-franchise cap on ranked picks. The wildcard prefers a separate franchise when available. Reviews also prompted shorter featured titles, filled Want it buttons, and one reason per source game.
+- Before refreshing cached metadata for the two new IGDB identifiers, took a second backup of the ignored working database. This changes game metadata only and needs no schema migration. The seed and personal tables are compared again afterward.
+- The first seven-browser-test run verified a generated oneset CLI add and rate updating an open shelf through the event stream. A concurrent Vite rebuild produced transient 404s during a test-worker run, so Playwright now builds and serves a separate bundle in ignored `data/`.
+
+## 01:34 · Review regressions and scale checks pass
+
+- A second Sol review reproduced two problems. Cached picks needed an IGDB lookup to save, and related games selected by shared metadata disappeared after saving. Saves now use the same validated catalog cache. The fit action reports already saved related IDs, and the page moves cards into the shelf or rejected lane. Both cases passed browser and action tests.
+- The finished first pass passed build and typecheck, 31 unit/action/judge tests, and all 9 Playwright checks. A second CLI backfill returned 189 updated and no misses. Independent real Discover reads returned six ranked games with named reasons, a distinct wildcard, and none of the previously duplicated alternate editions.
+- The reviewed screens and the synthetic 546-game shelf were captured at 2560px, 1600px and 390px. The shelf automatically uses compact covers at scale. Each tier stays one row by default and opens the optional grid in pages of 36. Narrow screens put the nav at the bottom and give covers a full-width row under the tier label. Phone layout was checked in Chromium emulation.
+- The [franchise-held-out judge](taste-robustness.md) produced byte-identical output twice. The live blend scored 0.728 AUC / 0.611 NDCG@10, compared with genre’s 0.620 / 0.519. There were zero known linked groups split across those folds. Keep the 0.30 public prior for now because halving it hurt the played-only comparison.
