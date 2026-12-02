@@ -294,6 +294,19 @@ test("about equal reopens on new evidence only, and an earlier decided vote does
   assert.equal(key(nextPair(fit(games(9.5, 9, 8, 10, 8.5), decided(second)), second, () => 0.5)), "2:5");
 });
 
+test("about equal on games a point apart stays settled after one unrelated vote", () => {
+  // the equal pulls a 9 and a 10 to 0.93 apart; one 10 then beating another 10 nudges it to 1.03, past the rating
+  // gap but not widened by WIDEN since the answer, so it is not new evidence
+  const games: Rated[] = [{ id: 1, rating: 9 }, { id: 2, rating: 10 }, { id: 3, rating: 10 },
+    ...Array.from({ length: 10 }, (_, i) => ({ id: 10 + i, rating: 6 }))];
+  const history: Asked[] = [{ left: 1, right: 2, outcome: "equal" }, win(2, 3), { left: 1, right: 3, outcome: "skip" },
+    ...Array.from({ length: 5 }, (_, i): Vote => ({ left: 10 + 2 * i, right: 11 + 2 * i, outcome: "equal" }))];
+  const decided = history.filter((v): v is Vote => v.outcome !== "skip");
+  const model = fit(games, decided);
+  assert.ok(model.mean[1]! - model.mean[0]! > 1);
+  for (const draw of [0.1, 0.5, 0.9]) assert.notEqual(key(nextPair(model, history, () => draw)), "1:2");
+});
+
 test("a short session ends only when nothing is open, not because a game was just shown", () => {
   // "about equal" on the first pair; 9 vs 10 is still open even though the 9 was just on screen
   const games: Rated[] = [{ id: 1, rating: 8.5 }, { id: 2, rating: 9 }, { id: 3, rating: 10 }];
