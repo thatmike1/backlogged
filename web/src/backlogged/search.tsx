@@ -8,11 +8,8 @@ import { ignoreShortcut } from './keys';
 import { useLibrary } from './library';
 import { popIn } from './motion';
 import { searchQuery } from './queries';
+import { useRatingPanel } from './rating-popover';
 import { Skeleton } from './skeleton';
-
-interface SearchProps {
-  onRate: (game: Game, anchor: HTMLElement) => void;
-}
 
 const shelfLimit = 5;
 const placeholderRows = 3;
@@ -37,7 +34,8 @@ function PlaceholderRow() {
   </li>;
 }
 
-export function GameSearch({ onRate }: SearchProps) {
+export function GameSearch() {
+  const panel = useRatingPanel();
   const { entries, byId, pending, change, query: library } = useLibrary();
   const ready = library.data !== undefined;
   const wrapper = useRef<HTMLDivElement>(null);
@@ -84,7 +82,7 @@ export function GameSearch({ onRate }: SearchProps) {
   const stale = query !== phrase || results.isPlaceholderData || (results.isFetching && !results.data);
   const waiting = !results.data && (query !== phrase || results.isPending);
 
-  const rate = (game: Game) => (event: MouseEvent<HTMLButtonElement>) => onRate(game, event.currentTarget);
+  const rate = (game: Game) => (event: MouseEvent<HTMLButtonElement>) => panel.open(game, event.currentTarget);
   const rateButton = (game: Game) => <button className="press-button" type="button" onClick={rate(game)}>Rate</button>;
 
   return (

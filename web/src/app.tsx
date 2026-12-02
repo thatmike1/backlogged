@@ -2,7 +2,7 @@ import { useEffect, type ReactNode } from 'react';
 import { Link, Route, Routes, Navigate, RouterProvider, ScrollRestoration, createBrowserRouter } from 'react-router-dom';
 import { QueryClientProvider, useQueryClient, type QueryClient } from '@tanstack/react-query';
 import { LazyMotion, MotionConfig } from 'motion/react';
-import { errorMessage, type Game } from './backlogged/api';
+import { errorMessage } from './backlogged/api';
 import { Compare } from './backlogged/compare';
 import { Discover } from './backlogged/discover';
 import { Recall } from './backlogged/recall';
@@ -10,14 +10,12 @@ import { GamePage } from './backlogged/game-page';
 import { LibraryProvider, useLibrary } from './backlogged/library';
 import { prefetchPages } from './backlogged/queries';
 import { ratingDemoRoute } from './backlogged/rating-dev';
-import { RatingPanelHost, useRatingPanel } from './backlogged/rating-popover';
+import { RatingPanelHost } from './backlogged/rating-popover';
 import { GameSearch } from './backlogged/search';
 import { LibraryCounts, LoadingShell, MainNav, Wordmark } from './backlogged/shell';
 import { Shelf } from './backlogged/shelf';
 import { Toaster } from './backlogged/toast';
 import { useTitle } from './backlogged/use-title';
-
-type Rate = (game: Game, anchor: HTMLElement, forcedStatus?: 'played') => void;
 
 function NotFound() {
   useTitle('Page not found');
@@ -27,10 +25,7 @@ function NotFound() {
 function AppShell() {
   const library = useLibrary();
   const client = useQueryClient();
-  const panel = useRatingPanel();
   const { query } = library;
-  // pages that still take `onRate` open the one rating panel through it
-  const onRate: Rate = (game, anchor, forcedStatus) => panel.open(game, anchor, forcedStatus ? { initial: { status: forcedStatus } } : undefined);
   const ready = query.data !== undefined;
 
   // once the shelf is in, warm every page's first data while the browser is idle
@@ -43,7 +38,7 @@ function AppShell() {
     <header className="top-bar">
       <Wordmark />
       <MainNav />
-      <GameSearch onRate={onRate} />
+      <GameSearch />
       {ready && <LibraryCounts />}
     </header>
     {query.isPending ? <LoadingShell /> : query.isError && !query.data ? (
@@ -51,9 +46,9 @@ function AppShell() {
     ) : <Routes>
       <Route path="/" element={<Discover />} />
       <Route path="/discover" element={<Navigate to="/" replace />} />
-      <Route path="/shelf" element={<Shelf onRate={onRate} />} />
+      <Route path="/shelf" element={<Shelf />} />
       <Route path="/game/:igdbId" element={<GamePage />} />
-      <Route path="/recall" element={<Recall onRate={onRate} />} />
+      <Route path="/recall" element={<Recall />} />
       <Route path="/compare" element={<Compare />} />
       {ratingDemoRoute}
       <Route path="*" element={<NotFound />} />

@@ -3,7 +3,7 @@ import {
   type FormEvent, type KeyboardEvent, type ReactNode,
 } from 'react';
 import {
-  isVibeRating, progressHint, progressLabel, progressSteps, statusForProgress, statusHint, statusLabel, statuses, tierFor,
+  hasPlayed, isVibeRating, progressHint, progressLabel, progressSteps, statusForProgress, statusHint, statusLabel, statuses, tierFor,
   type Progress, type Status,
 } from '../../../src/scale.mjs';
 import { releaseYear, type Entry, type Game, type LibraryFields } from './api';
@@ -56,6 +56,8 @@ export interface RatingPanelProps {
   onCancel: () => void;
   /** more actions under the fields, such as Recall's quick answers */
   extras?: ReactNode | ((panel: RatingPanelApi) => ReactNode);
+  /** a rating on a shelf game he has not played moves it to Played, unless he picked a status (Recall's unrated deck) */
+  ratingMeansPlayed?: boolean;
   className?: string;
 }
 
@@ -127,7 +129,7 @@ const typingTarget = (target: EventTarget | null) =>
   target instanceof HTMLElement && (target.isContentEditable || !!target.closest('input, textarea, select'));
 
 export const RatingPanel = forwardRef<RatingPanelHandle, RatingPanelProps>(function RatingPanel(
-  { game, entry, initial, autoFocus, shortcuts = 'focus', onSave, onCancel, extras, className },
+  { game, entry, initial, autoFocus, shortcuts = 'focus', onSave, onCancel, extras, ratingMeansPlayed = false, className },
   ref,
 ) {
   const id = useId();
@@ -155,7 +157,8 @@ export const RatingPanel = forwardRef<RatingPanelHandle, RatingPanelProps>(funct
     setDraft(current => {
       if (current.userRating === userRating) return current;
       // rating a game that has no status yet means he played it; a status he picked stays
-      const status = userRating !== null && current.status === null && !entry ? 'played' : current.status;
+      const unplayed = entry ? ratingMeansPlayed && !statusByHand && !hasPlayed(current.status ?? entry.status) : current.status === null;
+      const status = userRating !== null && unplayed ? 'played' : current.status;
       return { ...current, userRating, status };
     });
   }
