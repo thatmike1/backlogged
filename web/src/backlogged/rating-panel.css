@@ -9,7 +9,7 @@
   min-width: 0;
   color: var(--ink);
 }
-.rating-panel-grid { display: grid; gap: 14px; min-width: 0; }
+.rating-panel-grid { display: grid; gap: 14px; min-width: 0; max-width: 72rem; }
 .rating-panel [data-tier='ten'], .rating-slider[data-tier='ten'] { --tier: var(--coral); --tier-ink: #b63125; }
 .rating-panel [data-tier='nine'], .rating-slider[data-tier='nine'] { --tier: var(--gold); --tier-ink: #955800; }
 .rating-panel [data-tier='eight'], .rating-slider[data-tier='eight'] { --tier: var(--mint); --tier-ink: #126041; }

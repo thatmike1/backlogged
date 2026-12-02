@@ -153,8 +153,11 @@ export function RatingPopover({ anchor, focus = 'rating', onClose, onSave, ...pa
           aria-label={`Rate ${panel.game.name}`}
           style={phone ? sheetStyle : floatingStyles}
           {...getFloatingProps({
-            onFocus: event => setTyping(event.target instanceof HTMLElement && !!event.target.closest('textarea, input')),
-            onBlur: () => setTyping(false),
+            // once he types, the sheet stays docked low until it closes: dropping back above the nav on blur
+            // would move Save out from under a finger that is already on it
+            onFocus: event => {
+              if (event.target instanceof HTMLElement && event.target.closest('textarea, input')) setTyping(true);
+            },
           })}
         >
           <motion.div
