@@ -201,7 +201,7 @@ export const calibrated = (strength: number) => Math.round(Math.min(10, Math.max
  * prefers pairs rated apart, or a rematch: a pair whose net decided votes disagree with the standings order and
  * whose latest answer was not "about equal"; a rematch is discounted only by the votes that cancelled out. a pair
  * answered "about equal" is skipped unless its fitted gap is past LEVEL and has moved WIDEN away from level since that
- * answer (further out on the same side, or across), when other votes have pulled the two apart; then it comes back as a rematch, discounted by its earlier equals.
+ * answer (further out on the same side, or across), when other votes have pulled the two apart; then it comes back once as a rematch at full weight; a second "about equal" settles it for good.
  * recent exposure orders the open pairs but does not decide which are open. never offered: a
  * skipped pair; a pair answered "about equal" whose fitted gap is still under LEVEL; any pair scoring under OPEN.
  * `avoid`, the pair just answered (by default the latest answered pair in `history`), is offered only when nothing else is
@@ -263,6 +263,7 @@ export function nextPair(
   const last = avoid ?? (answered ? [answered.left, answered.right] : undefined);
   const avoided = last && key(last[0], last[1]);
   let best: { pair: [number, number]; value: number; rank: number } | undefined;
+  const maybe: { i: number; j: number; gap: number; at: number; value: number; rank: number }[] = [];
   for (let i = 0; i < n; i += 1) {
     for (let j = i + 1; j < n; j += 1) {
       const pair = key(ids[i]!, ids[j]!);
@@ -273,35 +274,48 @@ export function nextPair(
       const wrongOrder = normalCdf(-Math.abs(gap) / Math.sqrt(Math.max(variance, 1e-12)));
       // he called them about equal, and other votes have since moved their gap at least WIDEN away from level
       // compared with right after that answer, further out on the same side or across to the other: new evidence,
-      // so ask again. a gap that was already there is not a reason (a pair that could not open even at full weight
-      // skips the refit)
-      const moved = (then: number) => Math.abs(gap - then) >= WIDEN && (Math.abs(gap) > Math.abs(then) || Math.sign(gap) !== Math.sign(then));
-      const reopened = !!past?.level && wrongOrder / (1 + 2 * (past.equals - 1)) >= OPEN && moved(gapAfter(past.levelAt, i, j));
-      if (past?.level && !reopened) continue;
+      // so ask again. a gap that was already there is not a reason. only the first "about equal" can reopen: after a
+      // second one the pair is settled for good (past LEVEL its P is at most 0.144, and the old 1 + 2 discount put it
+      // under OPEN anyway). the refit that answers "moved?" is the slow part, so such a pair waits in `maybe` with
+      // the value it would have if reopened, and is refit after this loop only if that value could still win
+      if (past?.level) {
+        if (past.equals !== 1 || wrongOrder < OPEN) continue;
+        const value = wrongOrder / (1 + (recent.get(ids[i]!) ?? 0) + (recent.get(ids[j]!) ?? 0));
+        maybe.push({ i, j, gap, at: past.levelAt, value, rank: pair === avoided ? 2 : 0 });
+        continue;
+      }
       // net counts wins for the smaller id; turn it into wins for game i
       const net = past ? (ids[i]! < ids[j]! ? past.net : -past.net) : 0;
       const standing = (k: number) => ({ id: ids[k]!, strength: mean[k]!, rating: ratings[k]! });
-      const upset = net !== 0 && !past!.level && Math.sign(net) !== order(standing(i), standing(j));
-      const rematch = upset || reopened;
+      const upset = net !== 0 && Math.sign(net) !== order(standing(i), standing(j));
       // a rematch is discounted by the votes that cancelled out, so a pair that went back and forth fades; a unanimous
       // upset keeps full weight for its first FIRM votes, enough to flip a point's gap, then fades too, so a loop of
-      // three games (A over B over C over A) runs out instead of being asked forever. a reopened "about equal" pair
-      // is asked once at full weight, then fades with each further "about equal"
-      const repeats = reopened ? past!.equals - 1
-        : upset ? past!.decided - Math.abs(net) + Math.max(0, Math.abs(net) - FIRM)
+      // three games (A over B over C over A) runs out instead of being asked forever. (a reopened "about equal" pair,
+      // below, is asked at full weight)
+      const repeats = upset ? past!.decided - Math.abs(net) + Math.max(0, Math.abs(net) - FIRM)
         : (past?.answers ?? 0);
       const open = wrongOrder / (1 + 2 * repeats);
       if (open < OPEN) continue;
       // recent exposure only ranks the open pairs; it never closes the session
       const value = open / (1 + (recent.get(ids[i]!) ?? 0) + (recent.get(ids[j]!) ?? 0));
       // rank: 0 = the slot this turn is for, 1 = anything else, 2 = the pair just answered
-      const slot = !crossTurn || rematch || ratings[i] !== ratings[j] ? 0 : 1;
+      const slot = !crossTurn || upset || ratings[i] !== ratings[j] ? 0 : 1;
       const rank = pair === avoided ? 2 : slot;
       const score = value + random() * 1e-6;
       if (!best || rank < best.rank || (rank === best.rank && score > best.value)) {
         best = { pair: [ids[i]!, ids[j]!], value: score, rank };
       }
     }
+  }
+  // the "about equal" pairs that might reopen, best first; each is refit only while it could still beat the pick
+  maybe.sort((a, b) => a.rank - b.rank || b.value - a.value);
+  for (const { i, j, gap, at, value, rank } of maybe) {
+    if (best && (rank > best.rank || (rank === best.rank && value + 1e-6 <= best.value))) break;
+    const then = gapAfter(at, i, j);
+    // moved WIDEN away from level since the answer: further out on the same side, or across to the other side
+    if (Math.abs(gap - then) < WIDEN || (Math.abs(gap) <= Math.abs(then) && Math.sign(gap) === Math.sign(then))) continue;
+    const score = value + random() * 1e-6;
+    if (!best || rank < best.rank || (rank === best.rank && score > best.value)) best = { pair: [ids[i]!, ids[j]!], value: score, rank };
   }
   if (!best) return null;
   return random() < 0.5 ? best.pair : [best.pair[1], best.pair[0]];

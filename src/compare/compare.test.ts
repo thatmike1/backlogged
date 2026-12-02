@@ -321,6 +321,21 @@ test("about equal reopens when other votes flip the pair, not only when they wid
   assert.equal(key(nextPair(model, [...history, ...others], () => 0.5)), "1:2");
 });
 
+test("a second about equal settles a pair for good, even when other votes flip it again", () => {
+  // the flip case above, but he called the 8 and the 9 level a second time before the flip: no third ask
+  const games: Rated[] = [{ id: 1, rating: 8 }, { id: 2, rating: 9 }, { id: 3, rating: 10 }, { id: 4, rating: 10 }, { id: 5, rating: 7 }, { id: 6, rating: 7 }];
+  const history: Asked[] = [{ left: 1, right: 2, outcome: "equal" }, { left: 2, right: 1, outcome: "equal" },
+    ...[3, 4, 3, 4, 3, 4, 3].map((ten) => win(1, ten)), ...[5, 6, 5, 6, 5, 6, 5].map((seven) => win(seven, 2))];
+  const model = fit(games, history.filter((v): v is Vote => v.outcome !== "skip"));
+  assert.ok(model.mean[0]! - model.mean[1]! > LEVEL);
+  const others: Asked[] = [];
+  for (let a = 1; a <= 6; a += 1) for (let b = a + 1; b <= 6; b += 1) if (a !== 1 || b !== 2) others.push({ left: a, right: b, outcome: "skip" });
+  assert.equal(nextPair(model, [...history, ...others], () => 0.5), null);
+  // one "about equal" with the same votes does reopen it, so the second answer is what settles it
+  const once = [history[0]!, ...history.slice(2)];
+  assert.equal(key(nextPair(fit(games, once.filter((v): v is Vote => v.outcome !== "skip")), [...once, ...others], () => 0.5)), "1:2");
+});
+
 test("a short session ends only when nothing is open, not because a game was just shown", () => {
   // "about equal" on the first pair; 9 vs 10 is still open even though the 9 was just on screen
   const games: Rated[] = [{ id: 1, rating: 8.5 }, { id: 2, rating: 9 }, { id: 3, rating: 10 }];

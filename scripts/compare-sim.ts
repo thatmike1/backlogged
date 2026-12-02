@@ -78,10 +78,11 @@ if (planted !== undefined && nines.length) {
       return ranked.every(({ id }, index) => !below.includes(id) || index > place);
     };
     const history = session(games, truth, 150, (asked) => stream(seed * 2000 + run * 100003 + asked), ahead);
+    // a run short at 150 counts as slower than every run that passed, so the median is not biased down by dropping it
     if (ahead(history)) passed.push(history.length);
-    else short += 1;
+    else { short += 1; passed.push(Infinity); }
   }
-  console.log(`underrated 8.5: passes the 9s it truly beats after a median of ${median(passed)} questions; ${short} of ${runs} runs short at 150`);
+  console.log(`underrated 8.5: passes the 9s it truly beats after a median of ${median(passed) === Infinity ? "over 150" : median(passed)} questions (short runs counted as over 150); ${short} of ${runs} runs short at 150`);
 }
 
 // 2. a long session: the most times one pair comes up in any 30 questions
