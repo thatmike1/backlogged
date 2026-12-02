@@ -186,6 +186,11 @@ export class CompareDeck {
     return this.queue.length > 0 || this.held !== null;
   }
 
+  /** the page is showing this deck (again: React's strict mode in dev closes and reopens a page once on mount) */
+  open() {
+    this.disposed = false;
+  }
+
   /**
    * the page has closed. an answer held for its look-ahead goes into the queue as it is, and the queue keeps
    * going out in order; the next visit waits for it (compare-outbox.ts)
