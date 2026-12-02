@@ -1,0 +1,1025 @@
+{
+ "source": "docs/slice/index.html (published on origin/night-1)",
+ "played": [
+  {
+   "name": "Assassin's Creed III",
+   "cover": "https://images.igdb.com/igdb/image/upload/t_cover_big/co1xii.jpg",
+   "r": 10,
+   "note": "nostalgia PS3 classic",
+   "tier": "t10"
+  },
+  {
+   "name": "Baldur's Gate III",
+   "cover": "https://images.igdb.com/igdb/image/upload/t_cover_big/co670h.jpg",
+   "r": 10,
+   "note": "masterpiece, loved it",
+   "tier": "t10"
+  },
+  {
+   "name": "Deus Ex: Human Revolution",
+   "cover": "https://images.igdb.com/igdb/image/upload/t_cover_big/co1rd2.jpg",
+   "r": 10,
+   "note": "not sure if finished, could maybe replay",
+   "tier": "t10"
+  },
+  {
+   "name": "Dishonored",
+   "cover": "https://images.igdb.com/igdb/image/upload/t_cover_big/coabgu.jpg",
+   "r": 10,
+   "note": "biased nostalgia, absolute classic",
+   "tier": "t10"
+  },
+  {
+   "name": "Dishonored 2",
+   "cover": "https://images.igdb.com/igdb/image/upload/t_cover_big/co9e29.jpg",
+   "r": 10,
+   "note": "biased nostalgia",
+   "tier": "t10"
+  },
+  {
+   "name": "Dishonored: Death of the Outsider",
+   "cover": "https://images.igdb.com/igdb/image/upload/t_cover_big/co5pd2.jpg",
+   "r": 10,
+   "note": "biased nostalgia",
+   "tier": "t10"
+  },
+  {
+   "name": "Firewatch",
+   "cover": "https://images.igdb.com/igdb/image/upload/t_cover_big/co1m35.jpg",
+   "r": 10,
+   "note": "absolute banger",
+   "tier": "t10"
+  },
+  {
+   "name": "Ghost of Tsushima",
+   "cover": "https://images.igdb.com/igdb/image/upload/t_cover_big/co2crj.jpg",
+   "r": 10,
+   "note": "loved it way too much",
+   "tier": "t10"
+  },
+  {
+   "name": "Grand Theft Auto V",
+   "cover": "https://images.igdb.com/igdb/image/upload/t_cover_big/co2lbd.jpg",
+   "r": 10,
+   "note": "countless hours of fun",
+   "tier": "t10"
+  },
+  {
+   "name": "Hitman",
+   "cover": "https://images.igdb.com/igdb/image/upload/t_cover_big/co2fgr.jpg",
+   "r": 10,
+   "note": "love the speedruns",
+   "tier": "t10"
+  },
+  {
+   "name": "Hitman 2",
+   "cover": "https://images.igdb.com/igdb/image/upload/t_cover_big/co2qcq.jpg",
+   "r": 10,
+   "note": "love the speedruns",
+   "tier": "t10"
+  },
+  {
+   "name": "Hitman 3",
+   "cover": "https://images.igdb.com/igdb/image/upload/t_cover_big/co29lt.jpg",
+   "r": 10,
+   "note": "love the speedruns",
+   "tier": "t10"
+  },
+  {
+   "name": "Kingdom Come: Deliverance II",
+   "cover": "https://images.igdb.com/igdb/image/upload/t_cover_big/co8qmv.jpg",
+   "r": 10,
+   "note": null,
+   "tier": "t10"
+  },
+  {
+   "name": "Mafia II",
+   "cover": "https://images.igdb.com/igdb/image/upload/t_cover_big/co2n13.jpg",
+   "r": 10,
+   "note": null,
+   "tier": "t10"
+  },
+  {
+   "name": "Mafia: Definitive Edition",
+   "cover": "https://images.igdb.com/igdb/image/upload/t_cover_big/co26vl.jpg",
+   "r": 10,
+   "note": null,
+   "tier": "t10"
+  },
+  {
+   "name": "Minecraft",
+   "cover": "https://images.igdb.com/igdb/image/upload/t_cover_big/co8fu7.jpg",
+   "r": 10,
+   "note": "come on bro",
+   "tier": "t10"
+  },
+  {
+   "name": "Red Dead Redemption 2",
+   "cover": "https://images.igdb.com/igdb/image/upload/t_cover_big/co1q1f.jpg",
+   "r": 10,
+   "note": "would go beyond 10, masterpiece",
+   "tier": "t10"
+  },
+  {
+   "name": "Slay the Spire",
+   "cover": "https://images.igdb.com/igdb/image/upload/t_cover_big/co1iyf.jpg",
+   "r": 10,
+   "note": "looooove this",
+   "tier": "t10"
+  },
+  {
+   "name": "Split Fiction",
+   "cover": "https://images.igdb.com/igdb/image/upload/t_cover_big/co95gf.jpg",
+   "r": 10,
+   "note": "great co-op with gf",
+   "tier": "t10"
+  },
+  {
+   "name": "The Stanley Parable",
+   "cover": "https://images.igdb.com/igdb/image/upload/t_cover_big/co1rc9.jpg",
+   "r": 10,
+   "note": "love it",
+   "tier": "t10"
+  },
+  {
+   "name": "The Witcher 3: Wild Hunt",
+   "cover": "https://images.igdb.com/igdb/image/upload/t_cover_big/coaarl.jpg",
+   "r": 10,
+   "note": "would go beyond 10, masterpiece",
+   "tier": "t10"
+  },
+  {
+   "name": "Titanfall 2",
+   "cover": "https://images.igdb.com/igdb/image/upload/t_cover_big/fhbeilnghyhhmjqhinqa.jpg",
+   "r": 10,
+   "note": null,
+   "tier": "t10"
+  },
+  {
+   "name": "Watch Dogs",
+   "cover": "https://images.igdb.com/igdb/image/upload/t_cover_big/co2p5w.jpg",
+   "r": 10,
+   "note": null,
+   "tier": "t10"
+  },
+  {
+   "name": "Watch Dogs 2",
+   "cover": "https://images.igdb.com/igdb/image/upload/t_cover_big/co2p3j.jpg",
+   "r": 10,
+   "note": null,
+   "tier": "t10"
+  },
+  {
+   "name": "Dragon Age: Inquisition",
+   "cover": "https://images.igdb.com/igdb/image/upload/t_cover_big/co2mvy.jpg",
+   "r": 9.75,
+   "note": null,
+   "tier": "t9"
+  },
+  {
+   "name": "A Way Out",
+   "cover": "https://images.igdb.com/igdb/image/upload/t_cover_big/co1vca.jpg",
+   "r": 9.5,
+   "note": "great co-op with gf",
+   "tier": "t9"
+  },
+  {
+   "name": "Deathloop",
+   "cover": "https://images.igdb.com/igdb/image/upload/t_cover_big/co4nzt.jpg",
+   "r": 9.5,
+   "note": "a bit clunky sometimes",
+   "tier": "t9"
+  },
+  {
+   "name": "Grand Theft Auto IV",
+   "cover": "https://images.igdb.com/igdb/image/upload/t_cover_big/co2lbv.jpg",
+   "r": 9.5,
+   "note": null,
+   "tier": "t9"
+  },
+  {
+   "name": "Max Payne 3",
+   "cover": "https://images.igdb.com/igdb/image/upload/t_cover_big/co2mjo.jpg",
+   "r": 9.5,
+   "note": null,
+   "tier": "t9"
+  },
+  {
+   "name": "Saints Row: The Third",
+   "cover": "https://images.igdb.com/igdb/image/upload/t_cover_big/co2634.jpg",
+   "r": 9.5,
+   "note": null,
+   "tier": "t9"
+  },
+  {
+   "name": "SuperHot",
+   "cover": "https://images.igdb.com/igdb/image/upload/t_cover_big/co7ybp.jpg",
+   "r": 9.5,
+   "note": null,
+   "tier": "t9"
+  },
+  {
+   "name": "Assassin's Creed Odyssey",
+   "cover": "https://images.igdb.com/igdb/image/upload/t_cover_big/co2nul.jpg",
+   "r": 9,
+   "note": null,
+   "tier": "t9"
+  },
+  {
+   "name": "Assassin's Creed Unity",
+   "cover": "https://images.igdb.com/igdb/image/upload/t_cover_big/co1xiq.jpg",
+   "r": 9,
+   "note": "very beautiful",
+   "tier": "t9"
+  },
+  {
+   "name": "Cyberpunk 2077",
+   "cover": "https://images.igdb.com/igdb/image/upload/t_cover_big/coaih8.jpg",
+   "r": 9,
+   "note": null,
+   "tier": "t9"
+  },
+  {
+   "name": "Dead Cells",
+   "cover": "https://images.igdb.com/igdb/image/upload/t_cover_big/co7jfv.jpg",
+   "r": 9,
+   "note": "great roguelike",
+   "tier": "t9"
+  },
+  {
+   "name": "Deus Ex: Mankind Divided",
+   "cover": "https://images.igdb.com/igdb/image/upload/t_cover_big/co25jt.jpg",
+   "r": 9,
+   "note": "breath of fresh air, Prague setting",
+   "tier": "t9"
+  },
+  {
+   "name": "Forza Horizon 5",
+   "cover": "https://images.igdb.com/igdb/image/upload/t_cover_big/co3ofx.jpg",
+   "r": 9,
+   "note": "only racing game I like",
+   "tier": "t9"
+  },
+  {
+   "name": "Grow Home",
+   "cover": "https://images.igdb.com/igdb/image/upload/t_cover_big/co217x.jpg",
+   "r": 9,
+   "note": "great series with red robot BUD",
+   "tier": "t9"
+  },
+  {
+   "name": "Infamous: Second Son",
+   "cover": "https://images.igdb.com/igdb/image/upload/t_cover_big/co1izy.jpg",
+   "r": 9,
+   "note": "loved the letsplay, PS exclusive sadly",
+   "tier": "t9"
+  },
+  {
+   "name": "Life is Strange",
+   "cover": "https://images.igdb.com/igdb/image/upload/t_cover_big/co1r8e.jpg",
+   "r": 9,
+   "note": null,
+   "tier": "t9"
+  },
+  {
+   "name": "Middle-earth: Shadow of Mordor",
+   "cover": "https://images.igdb.com/igdb/image/upload/t_cover_big/co20pd.jpg",
+   "r": 9,
+   "note": "great nemesis system",
+   "tier": "t9"
+  },
+  {
+   "name": "Middle-earth: Shadow of War",
+   "cover": "https://images.igdb.com/igdb/image/upload/t_cover_big/co20pq.jpg",
+   "r": 9,
+   "note": "great nemesis system",
+   "tier": "t9"
+  },
+  {
+   "name": "The Last of Us",
+   "cover": "https://images.igdb.com/igdb/image/upload/t_cover_big/co1r7f.jpg",
+   "r": 9,
+   "note": "surprisingly enjoyed even tho scary at times",
+   "tier": "t9"
+  },
+  {
+   "name": "It Takes Two",
+   "cover": "https://images.igdb.com/igdb/image/upload/t_cover_big/co2t97.jpg",
+   "r": 8.5,
+   "note": "great with gf",
+   "tier": "t8"
+  },
+  {
+   "name": "Kingdom Come: Deliverance",
+   "cover": "https://images.igdb.com/igdb/image/upload/t_cover_big/co4aqi.jpg",
+   "r": 8.5,
+   "note": null,
+   "tier": "t8"
+  },
+  {
+   "name": "Mirror's Edge Catalyst",
+   "cover": "https://images.igdb.com/igdb/image/upload/t_cover_big/co28r2.jpg",
+   "r": 8.5,
+   "note": "liked this one more than original",
+   "tier": "t8"
+  },
+  {
+   "name": "Portal 2",
+   "cover": "https://images.igdb.com/igdb/image/upload/t_cover_big/co1rs4.jpg",
+   "r": 8.5,
+   "note": null,
+   "tier": "t8"
+  },
+  {
+   "name": "Saints Row IV",
+   "cover": "https://images.igdb.com/igdb/image/upload/t_cover_big/co1nrn.jpg",
+   "r": 8.5,
+   "note": null,
+   "tier": "t8"
+  },
+  {
+   "name": "The Elder Scrolls V: Skyrim",
+   "cover": "https://images.igdb.com/igdb/image/upload/t_cover_big/co1tnw.jpg",
+   "r": 8.5,
+   "note": "who doesnt love this, bethesda classic",
+   "tier": "t8"
+  },
+  {
+   "name": "Vampire Survivors",
+   "cover": "https://images.igdb.com/igdb/image/upload/t_cover_big/co4bzv.jpg",
+   "r": 8.5,
+   "note": "played early before these took off, super cool",
+   "tier": "t8"
+  },
+  {
+   "name": "Assassin's Creed Valhalla",
+   "cover": "https://images.igdb.com/igdb/image/upload/t_cover_big/co2ed3.jpg",
+   "r": 8,
+   "note": "a bit drawn out",
+   "tier": "t8"
+  },
+  {
+   "name": "Batman: Arkham Asylum",
+   "cover": "https://images.igdb.com/igdb/image/upload/t_cover_big/co1voj.jpg",
+   "r": 8,
+   "note": null,
+   "tier": "t8"
+  },
+  {
+   "name": "Batman: Arkham City",
+   "cover": "https://images.igdb.com/igdb/image/upload/t_cover_big/co1voh.jpg",
+   "r": 8,
+   "note": null,
+   "tier": "t8"
+  },
+  {
+   "name": "Borderlands 3",
+   "cover": "https://images.igdb.com/igdb/image/upload/t_cover_big/co20r3.jpg",
+   "r": 8,
+   "note": "before the series went downhill",
+   "tier": "t8"
+  },
+  {
+   "name": "Brotato",
+   "cover": "https://images.igdb.com/igdb/image/upload/t_cover_big/coaauv.jpg",
+   "r": 8,
+   "note": "megabonk vibes",
+   "tier": "t8"
+  },
+  {
+   "name": "Dying Light",
+   "cover": "https://images.igdb.com/igdb/image/upload/t_cover_big/co65yq.jpg",
+   "r": 8,
+   "note": null,
+   "tier": "t8"
+  },
+  {
+   "name": "Fallout 4",
+   "cover": "https://images.igdb.com/igdb/image/upload/t_cover_big/co1yc6.jpg",
+   "r": 8,
+   "note": "bethesda open world goodness",
+   "tier": "t8"
+  },
+  {
+   "name": "Forza Horizon 4",
+   "cover": "https://images.igdb.com/igdb/image/upload/t_cover_big/co2e1a.jpg",
+   "r": 8,
+   "note": null,
+   "tier": "t8"
+  },
+  {
+   "name": "Half-Life 2",
+   "cover": "https://images.igdb.com/igdb/image/upload/t_cover_big/co1nmw.jpg",
+   "r": 8,
+   "note": "only played a bit, love source games for nostalgia",
+   "tier": "t8"
+  },
+  {
+   "name": "Hogwarts Legacy",
+   "cover": "https://images.igdb.com/igdb/image/upload/t_cover_big/coaav6.jpg",
+   "r": 8,
+   "note": null,
+   "tier": "t8"
+  },
+  {
+   "name": "Just Cause 3",
+   "cover": "https://images.igdb.com/igdb/image/upload/t_cover_big/coab5n.jpg",
+   "r": 8,
+   "note": null,
+   "tier": "t8"
+  },
+  {
+   "name": "Just Cause 4",
+   "cover": "https://images.igdb.com/igdb/image/upload/t_cover_big/co27or.jpg",
+   "r": 8,
+   "note": null,
+   "tier": "t8"
+  },
+  {
+   "name": "Metal Gear Solid V: The Phantom Pain",
+   "cover": "https://images.igdb.com/igdb/image/upload/t_cover_big/co1v85.jpg",
+   "r": 8,
+   "note": "didnt finish but watched full letsplay",
+   "tier": "t8"
+  },
+  {
+   "name": "Mirror's Edge",
+   "cover": "https://images.igdb.com/igdb/image/upload/t_cover_big/co5gbw.jpg",
+   "r": 8,
+   "note": null,
+   "tier": "t8"
+  },
+  {
+   "name": "The Outer Worlds",
+   "cover": "https://images.igdb.com/igdb/image/upload/t_cover_big/co2eew.jpg",
+   "r": 8,
+   "note": null,
+   "tier": "t8"
+  },
+  {
+   "name": "Far Cry 4: Ultimate Kyrat Edition",
+   "cover": "https://images.igdb.com/igdb/image/upload/t_cover_big/co2nm7.jpg",
+   "r": 7.5,
+   "note": null,
+   "tier": "t7"
+  },
+  {
+   "name": "Far Cry 5",
+   "cover": "https://images.igdb.com/igdb/image/upload/t_cover_big/co21a6.jpg",
+   "r": 7.5,
+   "note": null,
+   "tier": "t7"
+  },
+  {
+   "name": "Far Cry 6",
+   "cover": "https://images.igdb.com/igdb/image/upload/t_cover_big/co2npg.jpg",
+   "r": 7.5,
+   "note": null,
+   "tier": "t7"
+  },
+  {
+   "name": "Hades",
+   "cover": "https://images.igdb.com/igdb/image/upload/t_cover_big/co39vc.jpg",
+   "r": 7.5,
+   "note": "solid roguelike",
+   "tier": "t7"
+  },
+  {
+   "name": "Monster Train",
+   "cover": "https://images.igdb.com/igdb/image/upload/t_cover_big/co8tqp.jpg",
+   "r": 7.5,
+   "note": null,
+   "tier": "t7"
+  },
+  {
+   "name": "Portal",
+   "cover": "https://images.igdb.com/igdb/image/upload/t_cover_big/coay61.jpg",
+   "r": 7.5,
+   "note": null,
+   "tier": "t7"
+  },
+  {
+   "name": "Rise of the Tomb Raider",
+   "cover": "https://images.igdb.com/igdb/image/upload/t_cover_big/co1rqa.jpg",
+   "r": 7.5,
+   "note": null,
+   "tier": "t7"
+  },
+  {
+   "name": "Shadow of the Tomb Raider",
+   "cover": "https://images.igdb.com/igdb/image/upload/t_cover_big/co1vcn.jpg",
+   "r": 7.5,
+   "note": null,
+   "tier": "t7"
+  },
+  {
+   "name": "Starfield",
+   "cover": "https://images.igdb.com/igdb/image/upload/t_cover_big/co39vv.jpg",
+   "r": 7.5,
+   "note": "classic bethesda vibes",
+   "tier": "t7"
+  },
+  {
+   "name": "BioShock Infinite",
+   "cover": "https://images.igdb.com/igdb/image/upload/t_cover_big/co2n12.jpg",
+   "r": 7,
+   "note": null,
+   "tier": "t7"
+  },
+  {
+   "name": "Celeste",
+   "cover": "https://images.igdb.com/igdb/image/upload/t_cover_big/co3byy.jpg",
+   "r": 7,
+   "note": "was too high to be good at it",
+   "tier": "t7"
+  },
+  {
+   "name": "Divinity: Original Sin II",
+   "cover": "https://images.igdb.com/igdb/image/upload/t_cover_big/co1y5v.jpg",
+   "r": 7,
+   "note": "couldn't get into it after BG3 mechanics",
+   "tier": "t7"
+  },
+  {
+   "name": "Far Cry 3",
+   "cover": "https://images.igdb.com/igdb/image/upload/t_cover_big/co1vpd.jpg",
+   "r": 7,
+   "note": "not sure if played, cool game",
+   "tier": "t7"
+  },
+  {
+   "name": "Inside",
+   "cover": "https://images.igdb.com/igdb/image/upload/t_cover_big/co2fca.jpg",
+   "r": 7,
+   "note": "watched letsplay",
+   "tier": "t7"
+  },
+  {
+   "name": "Limbo",
+   "cover": "https://images.igdb.com/igdb/image/upload/t_cover_big/co1qrs.jpg",
+   "r": 7,
+   "note": "didnt finish",
+   "tier": "t7"
+  },
+  {
+   "name": "Terraria",
+   "cover": "https://images.igdb.com/igdb/image/upload/t_cover_big/coaamg.jpg",
+   "r": 7,
+   "note": "surface level, way too deep",
+   "tier": "t7"
+  },
+  {
+   "name": "Thief",
+   "cover": "https://images.igdb.com/igdb/image/upload/t_cover_big/co22nc.jpg",
+   "r": 7,
+   "note": "tried playing but enjoyed letsplay more",
+   "tier": "t7"
+  },
+  {
+   "name": "Assassin's Creed Origins",
+   "cover": "https://images.igdb.com/igdb/image/upload/t_cover_big/co1rbe.jpg",
+   "r": 6.5,
+   "note": "didnt finish, looked cool",
+   "tier": "t6"
+  },
+  {
+   "name": "The Elder Scrolls IV: Oblivion",
+   "cover": "https://images.igdb.com/igdb/image/upload/t_cover_big/co8fpz.jpg",
+   "r": 6.5,
+   "note": "played remaster a bit",
+   "tier": "t6"
+  },
+  {
+   "name": "Uncharted 4: A Thief's End",
+   "cover": "https://images.igdb.com/igdb/image/upload/t_cover_big/co1r7h.jpg",
+   "r": 6.5,
+   "note": "watched letsplay, looked cool",
+   "tier": "t6"
+  },
+  {
+   "name": "Deep Rock Galactic",
+   "cover": "https://images.igdb.com/igdb/image/upload/t_cover_big/coaat4.jpg",
+   "r": 6,
+   "note": "gets repetitive too fast",
+   "tier": "t6"
+  },
+  {
+   "name": "Far Cry New Dawn",
+   "cover": "https://images.igdb.com/igdb/image/upload/t_cover_big/co1vpg.jpg",
+   "r": 6,
+   "note": "too wild",
+   "tier": "t6"
+  },
+  {
+   "name": "Hades II",
+   "cover": "https://images.igdb.com/igdb/image/upload/t_cover_big/coaknx.jpg",
+   "r": 6,
+   "note": "Early Access - didn't enjoy as much as the first",
+   "tier": "t6"
+  },
+  {
+   "name": "Mafia III",
+   "cover": "https://images.igdb.com/igdb/image/upload/t_cover_big/co2mll.jpg",
+   "r": 6,
+   "note": null,
+   "tier": "t6"
+  },
+  {
+   "name": "Overcooked! 2",
+   "cover": "https://images.igdb.com/igdb/image/upload/t_cover_big/coasbb.jpg",
+   "r": 6,
+   "note": "played with gf",
+   "tier": "t6"
+  },
+  {
+   "name": "Far Cry: Primal",
+   "cover": "https://images.igdb.com/igdb/image/upload/t_cover_big/co28ha.jpg",
+   "r": 5,
+   "note": "missed guns",
+   "tier": "t6"
+  },
+  {
+   "name": "Sunset Overdrive",
+   "cover": "https://images.igdb.com/igdb/image/upload/t_cover_big/co20td.jpg",
+   "r": 5,
+   "note": "watched letsplay, didnt enjoy enough",
+   "tier": "t6"
+  },
+  {
+   "name": "Wolfenstein: The New Order",
+   "cover": "https://images.igdb.com/igdb/image/upload/t_cover_big/co21c0.jpg",
+   "r": 5,
+   "note": "played on x360 maybe",
+   "tier": "t6"
+  },
+  {
+   "name": "Remnant II",
+   "cover": "https://images.igdb.com/igdb/image/upload/t_cover_big/co6lnp.jpg",
+   "r": 4,
+   "note": "looked cool but didnt enjoy with friend",
+   "tier": "t6"
+  },
+  {
+   "name": "Watch Dogs: Legion",
+   "cover": "https://images.igdb.com/igdb/image/upload/t_cover_big/co2oyq.jpg",
+   "r": 3,
+   "note": "fucking trash, massacred my boy, so clunky",
+   "tier": "t6"
+  },
+  {
+   "name": "Unravel Two",
+   "cover": "https://images.igdb.com/igdb/image/upload/t_cover_big/co95jr.jpg",
+   "r": null,
+   "note": "played a bit with gf, didnt finish",
+   "tier": "t6"
+  }
+ ],
+ "dropped": [
+  {
+   "name": "Assassin's Creed Syndicate",
+   "cover": "https://images.igdb.com/igdb/image/upload/t_cover_big/co1xis.jpg"
+  },
+  {
+   "name": "Disco Elysium",
+   "cover": "https://images.igdb.com/igdb/image/upload/t_cover_big/co1sfj.jpg"
+  },
+  {
+   "name": "Marvel's Spider-Man: Miles Morales",
+   "cover": "https://images.igdb.com/igdb/image/upload/t_cover_big/co2dwe.jpg"
+  },
+  {
+   "name": "NieR: Automata",
+   "cover": "https://images.igdb.com/igdb/image/upload/t_cover_big/co5pcj.jpg"
+  },
+  {
+   "name": "Control: Ultimate Edition",
+   "cover": "https://images.igdb.com/igdb/image/upload/t_cover_big/co2ewb.jpg"
+  },
+  {
+   "name": "Dark Souls",
+   "cover": "https://images.igdb.com/igdb/image/upload/t_cover_big/co1x78.jpg"
+  },
+  {
+   "name": "God of War",
+   "cover": "https://images.igdb.com/igdb/image/upload/t_cover_big/co1tmu.jpg"
+  },
+  {
+   "name": "Marvel's Spider-Man",
+   "cover": "https://images.igdb.com/igdb/image/upload/t_cover_big/co1r77.jpg"
+  },
+  {
+   "name": "Prey",
+   "cover": "https://images.igdb.com/igdb/image/upload/t_cover_big/co9aoh.jpg"
+  }
+ ],
+ "skipped": [
+  {
+   "name": "A Plague Tale: Innocence",
+   "cover": "https://images.igdb.com/igdb/image/upload/t_cover_big/co1lat.jpg"
+  },
+  {
+   "name": "A Plague Tale: Requiem",
+   "cover": "https://images.igdb.com/igdb/image/upload/t_cover_big/co5pwb.jpg"
+  },
+  {
+   "name": "Assassin's Creed IV Black Flag",
+   "cover": "https://images.igdb.com/igdb/image/upload/t_cover_big/co4qfn.jpg"
+  },
+  {
+   "name": "Batman: Arkham Origins",
+   "cover": "https://images.igdb.com/igdb/image/upload/t_cover_big/co1nmd.jpg"
+  },
+  {
+   "name": "Black Mesa",
+   "cover": "https://images.igdb.com/igdb/image/upload/t_cover_big/co20n4.jpg"
+  },
+  {
+   "name": "Bloodborne",
+   "cover": "https://images.igdb.com/igdb/image/upload/t_cover_big/co1rba.jpg"
+  },
+  {
+   "name": "Burnout Paradise",
+   "cover": "https://images.igdb.com/igdb/image/upload/t_cover_big/co28p7.jpg"
+  },
+  {
+   "name": "Crash Bandicoot N. Sane Trilogy",
+   "cover": "https://images.igdb.com/igdb/image/upload/t_cover_big/co1v62.jpg"
+  },
+  {
+   "name": "Cuphead",
+   "cover": "https://images.igdb.com/igdb/image/upload/t_cover_big/co62ao.jpg"
+  },
+  {
+   "name": "Dark Souls II",
+   "cover": "https://images.igdb.com/igdb/image/upload/t_cover_big/co2eoo.jpg"
+  },
+  {
+   "name": "Dark Souls III",
+   "cover": "https://images.igdb.com/igdb/image/upload/t_cover_big/coaxqn.jpg"
+  },
+  {
+   "name": "Days Gone",
+   "cover": "https://images.igdb.com/igdb/image/upload/t_cover_big/co94bn.jpg"
+  },
+  {
+   "name": "Death Stranding",
+   "cover": "https://images.igdb.com/igdb/image/upload/t_cover_big/co5vq8.jpg"
+  },
+  {
+   "name": "Deltarune: Chapter 2",
+   "cover": "https://images.igdb.com/igdb/image/upload/t_cover_big/co67ze.jpg"
+  },
+  {
+   "name": "Devil May Cry 5",
+   "cover": "https://images.igdb.com/igdb/image/upload/t_cover_big/co1rb4.jpg"
+  },
+  {
+   "name": "DmC: Devil May Cry",
+   "cover": "https://images.igdb.com/igdb/image/upload/t_cover_big/co1u77.jpg"
+  },
+  {
+   "name": "Doom",
+   "cover": "https://images.igdb.com/igdb/image/upload/t_cover_big/co1nc7.jpg"
+  },
+  {
+   "name": "Doom Eternal",
+   "cover": "https://images.igdb.com/igdb/image/upload/t_cover_big/co3p5n.jpg"
+  },
+  {
+   "name": "Elden Ring",
+   "cover": "https://images.igdb.com/igdb/image/upload/t_cover_big/co4jni.jpg"
+  },
+  {
+   "name": "Factorio",
+   "cover": "https://images.igdb.com/igdb/image/upload/t_cover_big/co1tfy.jpg"
+  },
+  {
+   "name": "Fallout 3",
+   "cover": "https://images.igdb.com/igdb/image/upload/t_cover_big/co1ycw.jpg"
+  },
+  {
+   "name": "God of War Ragnarök",
+   "cover": "https://images.igdb.com/igdb/image/upload/t_cover_big/co5s5v.jpg"
+  },
+  {
+   "name": "Gotham Knights",
+   "cover": "https://images.igdb.com/igdb/image/upload/t_cover_big/co3s9z.jpg"
+  },
+  {
+   "name": "Half-Life",
+   "cover": "https://images.igdb.com/igdb/image/upload/t_cover_big/coag8n.jpg"
+  },
+  {
+   "name": "Hollow Knight",
+   "cover": "https://images.igdb.com/igdb/image/upload/t_cover_big/co93cr.jpg"
+  },
+  {
+   "name": "Horizon Zero Dawn",
+   "cover": "https://images.igdb.com/igdb/image/upload/t_cover_big/co2una.jpg"
+  },
+  {
+   "name": "Indiana Jones and the Great Circle",
+   "cover": "https://images.igdb.com/igdb/image/upload/t_cover_big/co7nbc.jpg"
+  },
+  {
+   "name": "Inscryption",
+   "cover": "https://images.igdb.com/igdb/image/upload/t_cover_big/co401c.jpg"
+  },
+  {
+   "name": "Just Cause 2",
+   "cover": "https://images.igdb.com/igdb/image/upload/t_cover_big/co1qri.jpg"
+  },
+  {
+   "name": "Kena: Bridge of Spirits",
+   "cover": "https://images.igdb.com/igdb/image/upload/t_cover_big/co9hwy.jpg"
+  },
+  {
+   "name": "Lethal Company",
+   "cover": "https://images.igdb.com/igdb/image/upload/t_cover_big/co5ive.jpg"
+  },
+  {
+   "name": "Lies of P",
+   "cover": "https://images.igdb.com/igdb/image/upload/t_cover_big/co6lxr.jpg"
+  },
+  {
+   "name": "Life is Strange 2",
+   "cover": "https://images.igdb.com/igdb/image/upload/t_cover_big/co1r7p.jpg"
+  },
+  {
+   "name": "Life is Strange: Before the Storm",
+   "cover": "https://images.igdb.com/igdb/image/upload/t_cover_big/co1twj.jpg"
+  },
+  {
+   "name": "Little Nightmares",
+   "cover": "https://images.igdb.com/igdb/image/upload/t_cover_big/co1rdi.jpg"
+  },
+  {
+   "name": "Marvel's Spider-Man 2",
+   "cover": "https://images.igdb.com/igdb/image/upload/t_cover_big/co79vq.jpg"
+  },
+  {
+   "name": "Mass Effect 2",
+   "cover": "https://images.igdb.com/igdb/image/upload/t_cover_big/co20ac.jpg"
+  },
+  {
+   "name": "Need for Speed: Unbound",
+   "cover": "https://images.igdb.com/igdb/image/upload/t_cover_big/co5fsv.jpg"
+  },
+  {
+   "name": "Ori and the Blind Forest: Definitive Edition",
+   "cover": "https://images.igdb.com/igdb/image/upload/t_cover_big/co2s0m.jpg"
+  },
+  {
+   "name": "Ori and the Will of the Wisps",
+   "cover": "https://images.igdb.com/igdb/image/upload/t_cover_big/co2e1l.jpg"
+  },
+  {
+   "name": "Persona 5",
+   "cover": "https://images.igdb.com/igdb/image/upload/t_cover_big/co1r76.jpg"
+  },
+  {
+   "name": "Psychonauts",
+   "cover": "https://images.igdb.com/igdb/image/upload/t_cover_big/co38t0.jpg"
+  },
+  {
+   "name": "Psychonauts 2",
+   "cover": "https://images.igdb.com/igdb/image/upload/t_cover_big/co1sod.jpg"
+  },
+  {
+   "name": "Raft",
+   "cover": "https://images.igdb.com/igdb/image/upload/t_cover_big/co1xdc.jpg"
+  },
+  {
+   "name": "Rage 2",
+   "cover": "https://images.igdb.com/igdb/image/upload/t_cover_big/co1rbm.jpg"
+  },
+  {
+   "name": "Ratchet & Clank: Rift Apart",
+   "cover": "https://images.igdb.com/igdb/image/upload/t_cover_big/co2str.jpg"
+  },
+  {
+   "name": "ReCore",
+   "cover": "https://images.igdb.com/igdb/image/upload/t_cover_big/co2dqn.jpg"
+  },
+  {
+   "name": "Remnant: From the Ashes",
+   "cover": "https://images.igdb.com/igdb/image/upload/t_cover_big/co1m4w.jpg"
+  },
+  {
+   "name": "Satisfactory",
+   "cover": "https://images.igdb.com/igdb/image/upload/t_cover_big/co8tfy.jpg"
+  },
+  {
+   "name": "Sea of Thieves",
+   "cover": "https://images.igdb.com/igdb/image/upload/t_cover_big/co2558.jpg"
+  },
+  {
+   "name": "Sekiro: Shadows Die Twice",
+   "cover": "https://images.igdb.com/igdb/image/upload/t_cover_big/co2a23.jpg"
+  },
+  {
+   "name": "Sifu",
+   "cover": "https://images.igdb.com/igdb/image/upload/t_cover_big/co4h5s.jpg"
+  },
+  {
+   "name": "Soma",
+   "cover": "https://images.igdb.com/igdb/image/upload/t_cover_big/co2a20.jpg"
+  },
+  {
+   "name": "Sons of the Forest",
+   "cover": "https://images.igdb.com/igdb/image/upload/t_cover_big/co67g5.jpg"
+  },
+  {
+   "name": "Spec Ops: The Line",
+   "cover": "https://images.igdb.com/igdb/image/upload/t_cover_big/co2acb.jpg"
+  },
+  {
+   "name": "Spiritfarer",
+   "cover": "https://images.igdb.com/igdb/image/upload/t_cover_big/co2fe7.jpg"
+  },
+  {
+   "name": "Spyro Reignited Trilogy",
+   "cover": "https://images.igdb.com/igdb/image/upload/t_cover_big/co1tjo.jpg"
+  },
+  {
+   "name": "Subnautica",
+   "cover": "https://images.igdb.com/igdb/image/upload/t_cover_big/coa938.jpg"
+  },
+  {
+   "name": "Tetris Effect: Connected",
+   "cover": "https://images.igdb.com/igdb/image/upload/t_cover_big/co7kus.jpg"
+  },
+  {
+   "name": "The Binding of Isaac: Rebirth",
+   "cover": "https://images.igdb.com/igdb/image/upload/t_cover_big/coaare.jpg"
+  },
+  {
+   "name": "The Talos Principle",
+   "cover": "https://images.igdb.com/igdb/image/upload/t_cover_big/co1rb5.jpg"
+  },
+  {
+   "name": "The Witcher 2: Assassins of Kings",
+   "cover": "https://images.igdb.com/igdb/image/upload/t_cover_big/co1wy4.jpg"
+  },
+  {
+   "name": "Tomb Raider",
+   "cover": "https://images.igdb.com/igdb/image/upload/t_cover_big/co1rbu.jpg"
+  },
+  {
+   "name": "Tunic",
+   "cover": "https://images.igdb.com/igdb/image/upload/t_cover_big/td1t8kb33gyo8mvhl2pc.jpg"
+  },
+  {
+   "name": "Uncharted 3: Drake's Deception",
+   "cover": "https://images.igdb.com/igdb/image/upload/t_cover_big/co1tp8.jpg"
+  },
+  {
+   "name": "Uncharted: Drake's Fortune",
+   "cover": "https://images.igdb.com/igdb/image/upload/t_cover_big/co1tp7.jpg"
+  },
+  {
+   "name": "Undertale",
+   "cover": "https://images.igdb.com/igdb/image/upload/t_cover_big/co2855.jpg"
+  },
+  {
+   "name": "Unravel",
+   "cover": "https://images.igdb.com/igdb/image/upload/t_cover_big/co95jp.jpg"
+  },
+  {
+   "name": "Valheim",
+   "cover": "https://images.igdb.com/igdb/image/upload/t_cover_big/coajiq.jpg"
+  },
+  {
+   "name": "What Remains of Edith Finch",
+   "cover": "https://images.igdb.com/igdb/image/upload/t_cover_big/co1rbj.jpg"
+  },
+  {
+   "name": "Wolfenstein II: The New Colossus",
+   "cover": "https://images.igdb.com/igdb/image/upload/t_cover_big/co21c5.jpg"
+  },
+  {
+   "name": "Yakuza 0",
+   "cover": "https://images.igdb.com/igdb/image/upload/t_cover_big/co252x.jpg"
+  }
+ ],
+ "waiting": [
+  {
+   "name": "Outer Wilds",
+   "cover": "https://images.igdb.com/igdb/image/upload/t_cover_big/co65ac.jpg",
+   "year": "2019",
+   "note": "watched playthrough, should actually play this"
+  },
+  {
+   "name": "Sleeping Dogs",
+   "cover": "https://images.igdb.com/igdb/image/upload/t_cover_big/co2e3z.jpg",
+   "year": "2012",
+   "note": "watched videos, looks great"
+  },
+  {
+   "name": "The Last of Us Part II",
+   "cover": "https://images.igdb.com/igdb/image/upload/t_cover_big/co5ziw.jpg",
+   "year": "2020",
+   "note": "have a note on desk to play it"
+  }
+ ]
+}
