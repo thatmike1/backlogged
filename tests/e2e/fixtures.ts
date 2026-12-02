@@ -78,18 +78,25 @@ function startServer() {
       return ids ? getGamesByIds(ids.split(",").map(Number)) : catalog;
     },
   });
-  return { store, server, stopLookups: () => { available = false; } };
+  function addRelatedFixtures(count: number) {
+    for (let index = 0; index < count; index += 1) {
+      const saved = game(600 + index, `Saved studio game ${index + 1}`, { metadata: clockStudio, rating: 99 });
+      addToLibrary(store, upsertGame(store, saved), "played", { userRating: 8 });
+    }
+  }
+  return { store, server, addRelatedFixtures, stopLookups: () => { available = false; } };
 }
 
 type Backlogged = {
   url: string;
   stopLookups: () => void;
+  addRelatedFixtures: (count: number) => void;
   entry: (igdbId: number) => ReturnType<typeof getLibrary>[number] | undefined;
 };
 
 export const test = base.extend<{ backlogged: Backlogged }>({
   backlogged: async ({}, use) => {
-    const { store, server, stopLookups } = startServer();
+    const { store, server, stopLookups, addRelatedFixtures } = startServer();
     try {
       // port 0 lets the kernel reserve a fresh port without a check-then-bind race.
       server.listen({ host: "127.0.0.1", port: 0, exclusive: true });
@@ -100,6 +107,7 @@ export const test = base.extend<{ backlogged: Backlogged }>({
       await use({
         url: `http://127.0.0.1:${address.port}`,
         stopLookups,
+        addRelatedFixtures,
         entry: (igdbId) => getLibrary(store).find(({ game }) => game.igdbId === igdbId),
       });
     } finally {

@@ -196,6 +196,7 @@ h1 { font-family: var(--display); font-size: clamp(2.15rem, 3.5vw, 4.3rem); line
   scrollbar-color: var(--lane-ink) var(--lane-color);
   scroll-padding-inline: 8px;
 }
+.shelf-covers:not(.shelf-covers-grid) { mask-image: linear-gradient(to right, #000 calc(100% - 23px), transparent); }
 .shelf-covers-grid { flex-wrap: wrap; overflow: visible; }
 .shelf-covers > li { flex: 0 0 var(--cover-width); min-width: 0; }
 .cover-button { display: block; width: 100%; border: 0; background: transparent; padding: 0; text-align: left; }
@@ -333,7 +334,7 @@ h1 { font-family: var(--display); font-size: clamp(2.15rem, 3.5vw, 4.3rem); line
   .shelf-lane-label .tier-number { font-size: 2rem; }
   .shelf-lane-label > span:not(.tier-number) { font-size: .75rem; white-space: nowrap; }
   .lane-toggle { margin: 0 0 0 auto; min-height: 33px; }
-  .shelf-covers { padding: 10px 14px; }
+  .shelf-covers { padding: 10px 26px 10px 14px; }
   .cover-title { font-size: .75rem; }
   .rate-dialog { max-height: calc(100dvh - 26px - env(safe-area-inset-top) - env(safe-area-inset-bottom)); }
   .rate-dialog::backdrop { background: #1d15304d; }

@@ -94,6 +94,12 @@
   .discovery-wildcard .discovery-grid { grid-template-columns: minmax(0, 52rem) minmax(0, 22rem); }
   .discovery-wildcard .discovery-pick-featured { grid-column: auto; grid-template-columns: clamp(110px, 9.5vw, 168px) minmax(0, 1fr); }
 }
+@media (min-width: 1400px) and (max-width: 1919px) {
+  .discovery-leading { grid-template-columns: repeat(6, minmax(0, 1fr)); }
+  .discovery-leading .discovery-pick { grid-column: span 2; }
+  .discovery-leading .discovery-pick-featured { grid-column: span 4; }
+  .discovery-leading .discovery-pick:nth-of-type(n + 3) { grid-column: span 3; }
+}
 @media (min-width: 1920px) {
   .discovery-leading { grid-template-columns: repeat(4, minmax(0, 1fr)); }
   .discovery-leading .discovery-pick-featured { grid-column: auto; grid-template-columns: clamp(113px, 6vw, 165px) minmax(0, 1fr); }

@@ -1,4 +1,4 @@
-import { useEffect, type ReactNode } from 'react';
+import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Link, useParams } from 'react-router-dom';
 import type { TastePick, TasteReason } from '../../../taste/index.mjs';
@@ -100,10 +100,11 @@ function FitEvidence({ fit, isPending, isError, retry, entries, rated }: {
   );
 }
 
-function SimilarLane({ kind, title, count, children }: {
+function SimilarLane({ kind, title, count, actions, children }: {
   kind: 'saved' | 'new' | 'rejected';
   title: string;
   count: number;
+  actions?: ReactNode;
   children: ReactNode;
 }) {
   const marker = { saved: '✓', new: '+', rejected: '×' };
@@ -114,29 +115,49 @@ function SimilarLane({ kind, title, count, children }: {
         <span aria-hidden="true">{marker[kind]}</span>
         <h3 id={id}>{title}</h3>
         <small>{count} {count === 1 ? 'game' : 'games'}</small>
+        {actions}
       </header>
       {children}
     </section>
   );
 }
 
-function SimilarCovers({ entries }: { entries: Entry[] }) {
+function SimilarCoverLane({ entries, kind, title, recent }: {
+  entries: Entry[]; kind: 'saved' | 'rejected'; title: string; recent: readonly number[];
+}) {
+  const [expanded, setExpanded] = useState(false);
+  const listId = useId();
+  const list = useRef<HTMLUListElement>(null);
+  const first = entries[0]?.game.igdbId;
+  const revealId = first && recent.includes(first) ? first : undefined;
+  useLayoutEffect(() => {
+    if (revealId !== undefined && list.current) list.current.scrollLeft = 0;
+  }, [revealId]);
+  const previewSize = 12;
+  const visible = expanded ? entries : entries.slice(0, previewSize);
+  const toggle = entries.length > previewSize && (
+    <button className="text-button game-page-more-covers" type="button" aria-expanded={expanded} aria-controls={listId} onClick={() => setExpanded(value => !value)}>
+      {expanded ? 'Show fewer' : `Show ${entries.length - previewSize} more`}
+    </button>
+  );
   return (
-    <ul className="game-page-covers">
-      {entries.map(({ game, status, userRating }) => (
-        <li key={game.igdbId}>
-          <Link className="game-page-cover-link" to={gamePath(game.igdbId)}>
-            <span className="cover-frame">
-              <CoverArt game={game} />
-              {status === 'skipped' || status === 'dropped' ? (
-                <span className="cover-note">{status === 'skipped' ? 'Never' : 'Dropped'}</span>
-              ) : userRating != null && <span className="cover-rating"><span className="sr-only">Rated </span>{userRating}<span className="sr-only"> out of 10</span></span>}
-            </span>
-            <span className="cover-title">{game.name}</span>
-          </Link>
-        </li>
-      ))}
-    </ul>
+    <SimilarLane kind={kind} title={title} count={entries.length} actions={toggle}>
+      <ul className={`game-page-covers${expanded ? ' game-page-covers-expanded' : ''}`} id={listId} ref={list}>
+        {visible.map(({ game, status, userRating }) => (
+          <li key={game.igdbId}>
+            <Link className="game-page-cover-link" to={gamePath(game.igdbId)}>
+              <span className="cover-frame">
+                <CoverArt game={game} />
+                {status === 'skipped' || status === 'dropped' ? (
+                  <span className="cover-note">{status === 'skipped' ? 'Never' : 'Dropped'}</span>
+                ) : userRating != null && <span className="cover-rating"><span className="sr-only">Rated </span>{userRating}<span className="sr-only"> out of 10</span></span>}
+              </span>
+              <span className="cover-title">{game.name}</span>
+            </Link>
+          </li>
+        ))}
+      </ul>
+    </SimilarLane>
   );
 }
 
@@ -180,6 +201,7 @@ function SimilarPick({ game, relationship, pending, onRate, onChange }: {
 export function GamePage({ entries, pending, onRate, onChange }: GamePageProps) {
   const { igdbId } = useParams();
   const id = Number(igdbId);
+  const [recentRelated, setRecentRelated] = useState<number[]>([]);
   const valid = /^\d+$/.test(igdbId ?? '') && Number.isSafeInteger(id) && id > 0;
   const detail = useQuery({
     queryKey: ['detail', id],
@@ -196,6 +218,7 @@ export function GamePage({ entries, pending, onRate, onChange }: GamePageProps) 
 
   useEffect(() => {
     window.scrollTo(0, 0);
+    setRecentRelated([]);
   }, [id]);
 
   const library = new Map(entries.map(entry => [entry.game.igdbId, entry]));
@@ -223,7 +246,7 @@ export function GamePage({ entries, pending, onRate, onChange }: GamePageProps) 
   const developers = detail.data?.game.developers?.length ? detail.data.game.developers : fitGame?.developers;
   const similarIds = new Set([...game.similarGames, ...(fitGame?.similarGames ?? [])]);
   similarIds.delete(id);
-  const closeToTarget = new Set([...similarIds, ...(fit.data?.relatedLibraryIds ?? []), ...(fit.data?.similar.map(game => game.igdbId) ?? [])]);
+  const closeToTarget = new Set([...recentRelated, ...similarIds, ...(fit.data?.relatedLibraryIds ?? []), ...(fit.data?.similar.map(game => game.igdbId) ?? [])]);
   closeToTarget.delete(id);
   const known = [...closeToTarget].flatMap(similarId => {
     const match = library.get(similarId);
@@ -234,6 +257,15 @@ export function GamePage({ entries, pending, onRate, onChange }: GamePageProps) 
   const newGames = fit.data?.similar.filter(candidate => candidate.igdbId !== id && !library.has(candidate.igdbId)) ?? [];
   const hasRelatedGames = saved.length + rejected.length + newGames.length > 0;
   const busy = pending.has(id);
+  const remember = (game: Game) => setRecentRelated(previous => [game.igdbId, ...previous.filter(igdbId => igdbId !== game.igdbId)].slice(0, 12));
+  const changeRelated: GamePageProps['onChange'] = (game, fields) => {
+    remember(game);
+    return onChange(game, fields);
+  };
+  const rateRelated: GamePageProps['onRate'] = (game, anchor, status) => {
+    remember(game);
+    onRate(game, anchor, status);
+  };
 
   return (
     <main id="main-content" className="game-page-main">
@@ -273,15 +305,15 @@ export function GamePage({ entries, pending, onRate, onChange }: GamePageProps) 
           <h2 id="similar-heading">Similar games</h2>
           {hasRelatedGames && <p>From IGDB’s similar games and shared metadata.</p>}
         </header>
-        {saved.length > 0 && <SimilarLane kind="saved" title="On your shelf" count={saved.length}><SimilarCovers entries={saved} /></SimilarLane>}
+        {saved.length > 0 && <SimilarCoverLane key={id} kind="saved" title="On your shelf" entries={saved} recent={recentRelated} />}
         {newGames.length > 0 && (
           <SimilarLane kind="new" title="New to you" count={newGames.length}>
             <ul className="game-page-picks">
-              {newGames.map(candidate => <SimilarPick key={candidate.igdbId} game={candidate} relationship={connection(fitGame ?? game, candidate, similarIds)} pending={pending.has(candidate.igdbId)} onRate={onRate} onChange={onChange} />)}
+              {newGames.map(candidate => <SimilarPick key={candidate.igdbId} game={candidate} relationship={connection(fitGame ?? game, candidate, similarIds)} pending={pending.has(candidate.igdbId)} onRate={rateRelated} onChange={changeRelated} />)}
             </ul>
           </SimilarLane>
         )}
-        {rejected.length > 0 && <SimilarLane kind="rejected" title="You said no" count={rejected.length}><SimilarCovers entries={rejected} /></SimilarLane>}
+        {rejected.length > 0 && <SimilarCoverLane key={-id} kind="rejected" title="You said no" entries={rejected} recent={recentRelated} />}
         {fit.isPending && <p className="game-page-similar-state" role="status">Looking for more related games…</p>}
         {fit.isError && <p className="game-page-similar-state" role="status">Couldn’t load more related games. <button className="text-button" type="button" onClick={() => void fit.refetch()}>Try again</button></p>}
         {fit.data && !newGames.length && <p className="game-page-similar-state">{!fit.data.similar.length && fit.data.message ? fit.data.message : 'No new related games to show.'}</p>}

@@ -203,8 +203,19 @@ test("the generated oneset CLI adds and rates a game on an already-open shelf vi
 
 test("a cached related pick stays actionable during an outage and moves to the shelf lane", async ({ page, backlogged }) => {
   const candidate = games.indirect;
+  backlogged.addRelatedFixtures(20);
+  await page.setViewportSize({ width: 390, height: 844 });
   await page.goto(`/game/${favorite.igdbId}`);
   const savedLane = page.getByRole("region", { name: "On your shelf" });
+  const savedList = savedLane.getByRole("list");
+  const savedCovers = savedList.getByRole("listitem");
+  await expect(savedCovers).toHaveCount(12);
+  await expect(savedLane.getByRole("button", { name: "Show 8 more" })).toBeVisible();
+  const scrolled = await savedList.evaluate(list => {
+    list.scrollLeft = list.scrollWidth;
+    return list.scrollLeft;
+  });
+  expect(scrolled).toBeGreaterThan(0);
   const choices = page.getByRole("group", { name: `Actions for ${candidate.name}` });
   await choices.getByRole("button", { name: "Want it" }).waitFor();
   backlogged.stopLookups();
@@ -213,6 +224,12 @@ test("a cached related pick stays actionable during an outage and moves to the s
   await expect(choices).toHaveCount(0);
   await expect(savedLane.getByRole("link", { name: candidate.name })).toBeVisible();
   expect(backlogged.entry(candidate.igdbId)).toMatchObject({ status: "wishlist" });
+  await expect(savedCovers.first().getByRole("link", { name: candidate.name })).toBeVisible();
+  await expect.poll(() => savedList.evaluate(list => list.scrollLeft)).toBe(0);
+  await savedLane.getByRole("button", { name: "Show 9 more" }).click();
+  await expect(savedCovers).toHaveCount(21);
+  await savedLane.getByRole("button", { name: "Show fewer" }).click();
+  await expect(savedCovers).toHaveCount(12);
 });
 
 

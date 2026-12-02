@@ -1,6 +1,7 @@
 import { deepStrictEqual } from 'node:assert/strict';
 import { mkdir } from 'node:fs/promises';
 import { DatabaseSync } from 'node:sqlite';
+import { setTimeout as pause } from 'node:timers/promises';
 import { parseArgs } from 'node:util';
 import { chromium } from '@playwright/test';
 
@@ -33,6 +34,14 @@ const visible = library.map(({ game, status, userRating, notes, hoursPlayed }) =
 })).sort((a, b) => a.igdbId - b.igdbId);
 try { deepStrictEqual(visible, published); }
 catch { throw new Error('Public screenshot capture requires a server running the published seed labels.'); }
+
+if (!values['shelf-scale']) {
+  for (let attempt = 0; attempt < 3; attempt++) {
+    const { message } = await action('discovery.get', { limit: 6 });
+    if (!message) break;
+    await pause(500);
+  }
+}
 
 const dish = library.find(({ game }) => game.name === 'Dishonored').game.igdbId;
 const routes = values['shelf-scale'] ? [['shelf', '/shelf', '.shelf-compact .shelf-covers img']] : [

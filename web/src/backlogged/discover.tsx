@@ -57,7 +57,7 @@ function PickCard({ pick, library, pending, onChange, onRate, featured = false }
       case 'franchises': return `From the ${reason.feature} franchise, like`;
       case 'companies': return `Developed by ${reason.feature}, who also made`;
       case 'genres': return `Shares the ${reason.feature} genre with`;
-      case 'themes': return `Shares a ${reason.feature} theme with`;
+      case 'themes': return `Shares the ${reason.feature} theme with`;
       case 'gameModes': return `${reason.feature} play, like`;
       case 'playerPerspectives': return `Shares the ${reason.feature} perspective with`;
       default: return `Tagged “${reason.feature}” in IGDB, like`;
