@@ -5,6 +5,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import { fitTaste, qualityPrior, rankGames } from './index.mjs';
+import { LOVED_RATING, LOW_RATING } from '../src/scale.mjs';
 
 const PROTOCOL = 'backlogged-v1';
 const FOLDS = 5;
@@ -76,9 +77,9 @@ function readSeed(path, backfill) {
 
 function stratum({ status, userRating }) {
   if (status === 'skipped') return 'skipped';
-  if (status === 'played' && userRating >= 9) return 'favorite';
-  if (status === 'played' && Number.isFinite(userRating) && userRating <= 6) return 'low-played';
-  if (status === 'dropped' && Number.isFinite(userRating) && userRating <= 6) return 'low-dropped';
+  if (status === 'played' && userRating >= LOVED_RATING) return 'favorite';
+  if (status === 'played' && Number.isFinite(userRating) && userRating <= LOW_RATING) return 'low-played';
+  if (status === 'dropped' && Number.isFinite(userRating) && userRating <= LOW_RATING) return 'low-dropped';
   return status;
 }
 
@@ -98,10 +99,11 @@ export function assignFolds(library) {
   return folds.map(fold => fold.sort((a, b) => a.game.igdbId - b.game.igdbId));
 }
 
+const MAIN_TASK = `${LOVED_RATING}+ vs skipped or <=${LOW_RATING}`;
 const TASKS = {
-  '9+ vs skipped or <=6': new Set(['skipped', 'low-played', 'low-dropped']),
-  '9+ vs skipped': new Set(['skipped']),
-  '9+ vs played <=6': new Set(['low-played']),
+  [MAIN_TASK]: new Set(['skipped', 'low-played', 'low-dropped']),
+  [`${LOVED_RATING}+ vs skipped`]: new Set(['skipped']),
+  [`${LOVED_RATING}+ vs played <=${LOW_RATING}`]: new Set(['low-played']),
 };
 
 function genresOf(game) {
@@ -114,7 +116,7 @@ function fitGenreBaseline(train) {
   const totals = new Map();
   for (const row of train) {
     const group = stratum(row);
-    const value = group === 'favorite' ? 1 : TASKS['9+ vs skipped or <=6'].has(group) ? -1 : 0;
+    const value = group === 'favorite' ? 1 : TASKS[MAIN_TASK].has(group) ? -1 : 0;
     if (!value) continue;
     for (const genre of genresOf(row.game)) {
       const entry = totals.get(genre) ?? { sum: 0, count: 0 };

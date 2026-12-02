@@ -467,3 +467,111 @@ test("open recommendations off the shelf feed the Suggested queue until answered
   await run("recommendation.respond", { id: open, response: "maybe_later" });
   assert.equal((await run("recall.batch", { mode: "recommended" })).games.length, 0);
 });
+
+test("the shift down a point moves every strength down exactly a point and changes no pick", () => {
+  const votes: Vote[] = [win(1, 2), win(1, 3), { left: 5, right: 7, outcome: "equal" }, win(7, 5), win(6, 1)];
+  const lower = shelf.map(({ id, rating }) => ({ id, rating: rating - 1 }));
+  const before = standings(shelf, votes);
+  const after = standings(lower, votes);
+  assert.deepEqual(after.map(({ id }) => id), before.map(({ id }) => id));
+  before.forEach((game, index) => {
+    assert.ok(Math.abs(after[index]!.strength - (game.strength - 1)) < 1e-9);
+    assert.ok(Math.abs(after[index]!.sd - game.sd) < 1e-12);
+  });
+  const history = votes.map((vote) => ({ ...vote }));
+  assert.deepEqual(nextPair(fit(lower, votes), history, () => 0.5), nextPair(fit(shelf, votes), history, () => 0.5));
+});
+
+const pairIds = (pair: { left: { igdbId: number }; right: { igdbId: number } } | null) =>
+  pair && [pair.left.igdbId, pair.right.igdbId] as [number, number];
+
+const compareShelf: [number, string, GameStatus, number | null][] = [
+  [41, "Seven", "played", 7], [42, "Seven and a half", "played", 7.5], [43, "Eight", "dropped", 8],
+  [44, "Eight too", "playing", 8], [45, "Nine", "played", 9], [46, "Vibe", "wishlist", 8], [47, "Hoped", "backlog", 9],
+];
+
+test("compare takes only played games: vibe ratings are never shown, voted on or ranked", async () => {
+  const { store, run } = setup(compareShelf);
+  const first = await run("comparison.next");
+  assert.equal(first.ratedGames, 5);
+  const seen = new Set<number>();
+  let next = first;
+  for (let turn = 0; turn < 12 && next.pair; turn += 1) {
+    for (const id of pairIds(next.pair)!) seen.add(id);
+    next = await run("comparison.vote", { left: next.pair.left.igdbId, right: next.pair.right.igdbId, outcome: "left" });
+  }
+  assert.equal(seen.has(46) || seen.has(47), false);
+  await assert.rejects(run("comparison.vote", { left: 41, right: 46, outcome: "left" }), /played/);
+  await assert.rejects(run("comparison.vote", { left: 47, right: 45, outcome: "equal" }), /played/);
+  const ranked = (await run("comparison.standings")).games.map((game: { igdbId: number }) => game.igdbId);
+  assert.deepEqual([...ranked].sort(), [41, 42, 43, 44, 45]);
+
+  // a game voted on and later moved off played leaves the fit; its old votes are ignored, not an error
+  db.updateLibraryEntry(store, db.getGameByIgdbId(store, 45)!.id, { status: "wishlist" });
+  const after = await run("comparison.standings");
+  assert.deepEqual(after.games.map((game: { igdbId: number }) => game.igdbId).sort(), [41, 42, 43, 44]);
+  assert.equal((await run("comparison.next")).ratedGames, 4);
+});
+
+test("look-ahead: ahead[answer] is the pair comparison.next returns after really voting that answer", async () => {
+  for (const outcome of ["left", "right", "equal", "skip"] as const) {
+    const { run } = setup(compareShelf);
+    // a little history first, so the answers lead to different places
+    const opening = await run("comparison.next");
+    await run("comparison.vote", { left: opening.pair.left.igdbId, right: opening.pair.right.igdbId, outcome: "right" });
+    const shown = await run("comparison.next", { avoid: pairIds(opening.pair) });
+    const pair = pairIds(shown.pair)!;
+    assert.deepEqual(Object.keys(shown.ahead).sort(), ["equal", "left", "right", "skip"]);
+    await run("comparison.vote", { left: pair[0], right: pair[1], outcome });
+    const real = await run("comparison.next", { avoid: pair });
+    assert.deepEqual(shown.ahead[outcome], real.pair, outcome);
+  }
+});
+
+test("a vote keeps the pair the page already shows, and undo hands back the ahead of its pair", async () => {
+  const { run } = setup(compareShelf);
+  const shown = await run("comparison.next");
+  const pair = pairIds(shown.pair)!;
+  const showing = pairIds(shown.ahead.equal)!;
+  const voted = await run("comparison.vote", { left: pair[0], right: pair[1], outcome: "equal", showing });
+  assert.deepEqual(pairIds(voted.pair), showing);
+  assert.deepEqual(voted.ahead, (await run("comparison.next", { avoid: pair })).ahead);
+  assert.equal(voted.votes, 1);
+
+  // undo restores the pair together with the ahead it had before the vote
+  const undone = await run("comparison.undo");
+  assert.deepEqual(pairIds(undone.undone.pair), pair);
+  assert.deepEqual(undone.ahead, shown.ahead);
+
+  // a showing pair that is no longer a fair question is replaced by the server's own pick
+  const again = await run("comparison.vote", { left: pair[0], right: pair[1], outcome: "left", showing: [pair[1], pair[0]] });
+  assert.deepEqual(again.pair, (await run("comparison.next", { avoid: pair })).pair);
+  const vibe = await run("comparison.vote", { left: pair[0], right: pair[1], outcome: "left", showing: [41, 46] });
+  assert.notDeepEqual(pairIds(vibe.pair), [41, 46]);
+  assert.ok(vibe.ahead);
+});
+
+test("undo with a vote id takes back that vote only, and refuses when another vote came after it", async () => {
+  const { store, run } = setup(compareShelf);
+  const count = () => Number(store.prepare("SELECT count(*) AS n FROM comparisons").get()?.n);
+  const shown = await run("comparison.next");
+  const pair = pairIds(shown.pair)!;
+  const mine = await run("comparison.vote", { left: pair[0], right: pair[1], outcome: "left" });
+  // another tab answers the next pair before this page's undo lands
+  const other = pairIds(mine.pair)!;
+  const theirs = await run("comparison.vote", { left: other[0], right: other[1], outcome: "right" });
+  await assert.rejects(run("comparison.undo", { id: mine.id }), (error: { status?: number; code?: string }) =>
+    error.status === 409 && error.code === "not_latest_vote");
+  assert.equal(count(), 2);
+  assert.deepEqual(store.prepare("SELECT id FROM comparisons ORDER BY id").all().map(({ id }) => id), [mine.id, theirs.id]);
+
+  // the latest vote by id goes, and the same id a second time is refused rather than taking the one before it
+  const undone = await run("comparison.undo", { id: theirs.id });
+  assert.equal(undone.undone.id, theirs.id);
+  await assert.rejects(run("comparison.undo", { id: theirs.id }), /no longer the latest/);
+  assert.equal(count(), 1);
+  // with no id, undo keeps taking the latest vote, as the connector calls it
+  assert.equal((await run("comparison.undo")).undone.id, mine.id);
+  await assert.rejects(run("comparison.undo", { id: mine.id }), /no longer the latest/);
+  assert.equal((await run("comparison.undo")).undone, null);
+});

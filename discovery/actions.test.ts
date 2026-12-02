@@ -80,7 +80,7 @@ function setup(fetchGames?: (query: string) => Promise<GameData[]>, allowLookup 
 
 async function seed({ store, action }: ReturnType<typeof setup>) {
   db.upsertGame(store, favorite);
-  await action("library.add", { igdbId: favorite.igdbId, status: "played", userRating: 9, notes: "private test note" });
+  await action("library.add", { igdbId: favorite.igdbId, status: "played", userRating: 8, notes: "private test note" });
   await action("library.add", { igdbId: 204 });
   await action("library.add", { igdbId: 205, status: "skipped" });
   const log = z.object({ id: z.number() }).parse(await action("recommendation.log", { igdbId: 203 }));
@@ -100,7 +100,7 @@ test("discovery hydrates favorites, excludes saved and rejected titles, and refi
   const matched = before.ranked.find(({ id }) => id === 202);
   assert.ok(matched);
   assert.ok(matched.tasteScore > 0);
-  assert.deepEqual(matched.reasons[0]?.source, { id: 101, name: "Clock Garden", rating: 9 });
+  assert.deepEqual(matched.reasons[0]?.source, { id: 101, name: "Clock Garden", rating: 8 });
   assert.equal(matched.reasonMessage, null);
   assert.ok(before.wildcard);
   assert.deepEqual([...before.ranked.map(({ id }) => id), before.wildcard.id].sort(), [202, 206, 207, 208]);
@@ -108,21 +108,21 @@ test("discovery hydrates favorites, excludes saved and rejected titles, and refi
   const profile = await action("taste.profile");
   assert.partialDeepStrictEqual(profile, {
     libraryCount: 3, ratedCount: 1,
-    favorites: [{ igdbId: 101, name: "Clock Garden", userRating: 9 }],
+    favorites: [{ igdbId: 101, name: "Clock Garden", userRating: 8 }],
     topGenres: [{ name: "Platform", count: 1 }],
     topThemes: [{ name: "Time travel", count: 1 }],
   });
   assert.doesNotMatch(JSON.stringify(profile), /private test note/);
 
-  await action("library.update", { igdbId: 101, userRating: 8 });
+  await action("library.update", { igdbId: 101, userRating: 7 });
   const warmed = pickResult.parse(await action("discovery.get", input));
   const updated = warmed.ranked.find(({ id }) => id === 202);
   assert.ok(updated);
   assert.ok(updated.tasteScore < matched.tasteScore);
-  assert.equal(updated.reasons[0]?.source.rating, 8);
+  assert.equal(updated.reasons[0]?.source.rating, 7);
   assert.equal(warmed.source, "cache");
 
-  await action("library.update", { igdbId: 101, userRating: 3 });
+  await action("library.update", { igdbId: 101, userRating: 2 });
   const after = pickResult.parse(await action("discovery.get", { ...input, limit: 8 }));
   const changed = after.ranked.find(({ id }) => id === 202);
   assert.ok(changed);
@@ -151,7 +151,7 @@ test("Recall selectors enforce filters, exclude rejects, and preserve library sw
   await assert.rejects(action("recall.batch", { mode: "year", year: 0 }), { code: "invalid_input" });
 
   for (const [igdbId, status] of [[202, "wishlist"], [206, "skipped"], [207, "played"]] as const) {
-    await action("library.add", { igdbId, status, ...(status === "played" ? { userRating: 9 } : {}) });
+    await action("library.add", { igdbId, status, ...(status === "played" ? { userRating: 8 } : {}) });
   }
   assert.deepEqual(gamesResult.parse(await action("recall.batch", genre)).games, []);
   assert.deepEqual(await action("library.remove", { igdbId: 202 }), { removed: true });
@@ -168,7 +168,7 @@ test("game fit scores saved and unsaved games without using the target's own rat
   const result = await action("discovery.fit", { igdbId: 202 });
   assert.partialDeepStrictEqual(result, {
     game: { igdbId: 202 },
-    reasons: [{ source: { id: 101, name: "Clock Garden", rating: 9 } }],
+    reasons: [{ source: { id: 101, name: "Clock Garden", rating: 8 } }],
   });
   const similar = z.object({ similar: z.array(z.object({ igdbId: z.number() })) }).parse(result).similar;
   assert.deepEqual(similar.map(({ igdbId }) => igdbId), [207, 208, 209]);
@@ -186,12 +186,12 @@ test("an explicit IGDB link can explain a pick with no named taste overlaps", as
     query === idQuery([101]) ? [hydratedFavorite] : [linked],
   );
   t.after(() => store.close());
-  await action("library.add", { igdbId: 101, status: "played", userRating: 9 });
+  await action("library.add", { igdbId: 101, status: "played", userRating: 8 });
   assert.partialDeepStrictEqual(await action("discovery.get"), {
     ranked: [{
       id: 202,
       reasonMessage: null,
-      reasons: [{ kind: "similarGames", source: { id: 101, name: "Clock Garden", rating: 9 } }],
+      reasons: [{ kind: "similarGames", source: { id: 101, name: "Clock Garden", rating: 8 } }],
     }],
   });
 });
@@ -202,7 +202,7 @@ test("live candidates are filtered against library changes made while their requ
   t.after(() => store.close());
 
   const batch = action("recall.batch", { mode: "year", year: 2004 });
-  await action("library.add", { igdbId: 202, status: "played", userRating: 8 });
+  await action("library.add", { igdbId: 202, status: "played", userRating: 7 });
   resolve(pool);
   const result = gamesResult.parse(await batch);
   assert.ok(result.games.length > 0);

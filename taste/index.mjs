@@ -1,3 +1,5 @@
+import { FAVORITE_RATING, NEUTRAL_RATING, RATING_MAX, RATING_MIN } from '../src/scale.mjs';
+
 const NAMED_FIELDS = {
   genres: 0.23,
   themes: 0.17,
@@ -59,13 +61,13 @@ function describe(game) {
 }
 
 function signalOf(status, userRating) {
-  const rating = Number.isFinite(userRating) && userRating >= 1 && userRating <= 10 ? userRating : null;
+  const rating = Number.isFinite(userRating) && userRating >= RATING_MIN && userRating <= RATING_MAX ? userRating : null;
   switch (status) {
     case 'played':
     case 'playing':
-      return rating === null ? null : { rating, value: clamp((rating - 7.5) / 2.5, -1.2, 1), weight: 1 };
+      return rating === null ? null : { rating, value: clamp((rating - NEUTRAL_RATING) / 2.5, -1.2, 1), weight: 1 };
     case 'dropped': {
-      const value = rating === null ? -0.75 : clamp((rating - 7.5) / 2.5, -1.2, 1);
+      const value = rating === null ? -0.75 : clamp((rating - NEUTRAL_RATING) / 2.5, -1.2, 1);
       return { rating, value: Math.min(-0.15, value), weight: 0.85 };
     }
     case 'skipped':
@@ -188,7 +190,7 @@ function explain(description, features, matches, caution = false) {
   for (const { example, similarity: shared } of matches) {
     const { id, name, signal } = example;
     const strengthSign = caution ? -signal.value : signal.value;
-    if (signal.rating === null || (caution ? signal.rating >= 7.5 : signal.rating < 8) || strengthSign <= 0 || !name || shared <= 0) continue;
+    if (signal.rating === null || (caution ? signal.rating >= NEUTRAL_RATING : signal.rating < FAVORITE_RATING) || strengthSign <= 0 || !name || shared <= 0) continue;
     for (const [kind, mix] of Object.entries(NAMED_FIELDS)) {
       const terms = features.named[kind];
       const other = example.features.named[kind];
@@ -300,7 +302,7 @@ export function rankGames(model, candidates, { limit = 5, excludeIds = [], maxPe
   const familiarSeriesTitles = new Set(head.map(entry => seriesTitle(entry.result.game.name)).filter(Boolean));
   if (Number.isFinite(maxPerFranchise)) {
     for (const example of model.examples) {
-      if (example.signal.rating < 8 || example.signal.value <= 0) continue;
+      if (example.signal.rating < FAVORITE_RATING || example.signal.value <= 0) continue;
       for (const name of example.features.named.franchises.keys()) familiarFranchises.add(name);
       const title = seriesTitle(example.name);
       if (title) familiarSeriesTitles.add(title);

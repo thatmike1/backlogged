@@ -10,10 +10,13 @@ import type {
   Category,
   RecommendationLog,
   GameStatus,
+  GameProgress,
   RecommendationResponse,
   LibraryFilters,
 } from "../types/index.js";
-import { additions, schema } from "./schema.js";
+import { additions, columnAdditions, schema } from "./schema.js";
+import { markBornShifted, shiftRatings } from "./rating-shift.js";
+import { isVibeRating } from "../scale.mjs";
 import { emptyMetadata, gameMetadata, type GameData } from "../types/index.js";
 
 const SEED_PATH = fileURLToPath(new URL("../../backlogged.db", import.meta.url));
@@ -59,21 +62,63 @@ export function getDb(path = process.env.BACKLOGGED_DB ?? DB_PATH): DatabaseSync
   const db = new DatabaseSync(filename);
   try {
     db.exec("PRAGMA busy_timeout = 5000");
-    const hasGames = db.prepare("SELECT 1 FROM sqlite_schema WHERE name = 'games'").get();
-    const hasMetadata = () => db.prepare("SELECT 1 FROM sqlite_schema WHERE name = 'game_metadata'").get();
-    if (hasGames && !hasMetadata() && filename !== ":memory:") {
+    const hasTable = (name: string) => db.prepare("SELECT 1 FROM sqlite_schema WHERE name = ?").get(name) !== undefined;
+    if (hasTable("games") && !hasTable("game_metadata") && filename !== ":memory:") {
       const backup = filename.replace(/\.db$/, "") + `.pre-metadata-${randomUUID()}.db`;
       // sqlite copies committed pages from both the main file and any journal.
       db.prepare("VACUUM INTO ?").run(backup);
       chmodSync(backup, 0o600);
     }
-    if (!hasMetadata()) transaction(db, () => db.exec(schema));
-    db.exec(additions);
+    // every check that decides a schema change is made again under one write lock, so two processes opening the
+    // same file at once cannot both act on what they saw (a second ALTER TABLE fails on a duplicate column)
+    const born = migrateSchema(db);
+    // a new database is born on the new rating scale; an existing one moves down a point once (see rating-shift.ts)
+    if (!born) shiftRatings(db, filename === ":memory:" ? null : filename);
     return db;
   } catch (error) {
     db.close();
     throw error;
   }
+}
+
+/**
+ * bring the schema up to date in one write transaction: the first schema on a new file, the added tables, and any
+ * column a database lacks. returns true when this call created the database, which is then marked as born on the
+ * new rating scale in the same transaction, so a second opener can never mistake it for an old one and shift it.
+ * `hooks.checked` runs after the column check and before the ALTER TABLE; tests use it to stage a competing opener.
+ */
+export function migrateSchema(db: DatabaseSync, hooks: { checked?: () => void } = {}): boolean {
+  return transaction(db, () => {
+    const hasTable = (name: string) => db.prepare("SELECT 1 FROM sqlite_schema WHERE name = ?").get(name) !== undefined;
+    const born = !hasTable("games") || db.location() === null;
+    if (!hasTable("game_metadata")) db.exec(schema);
+    db.exec(additions);
+    for (const { table, column, definition } of columnAdditions) {
+      const columns = db.prepare(`SELECT name FROM pragma_table_info('${table}')`).all();
+      hooks.checked?.();
+      if (!columns.some(({ name }) => name === column)) db.exec(`ALTER TABLE ${table} ADD COLUMN ${definition}`);
+    }
+    if (born) markBornShifted(db);
+    return born;
+  });
+}
+
+/**
+ * open an existing database file as it is: no seeding, no schema changes, no rating shift. for maintenance commands
+ * that must see the file's real state (scripts/undo-rating-shift.ts). throws when the file does not exist or is
+ * the published seed.
+ */
+export function openExisting(path = process.env.BACKLOGGED_DB ?? DB_PATH): DatabaseSync {
+  const filename = resolve(path);
+  const current = statSync(filename, { throwIfNoEntry: false });
+  if (!current?.isFile()) throw new Error(`No database at ${filename}.`);
+  const seed = statSync(SEED_PATH);
+  if (filename === SEED_PATH || (current.dev === seed.dev && current.ino === seed.ino)) {
+    throw new Error("That is the published seed, not a library. Open a runtime copy.");
+  }
+  const db = new DatabaseSync(filename);
+  db.exec("PRAGMA busy_timeout = 5000");
+  return db;
 }
 
 /**
@@ -116,6 +161,7 @@ function rowToLibraryEntry(row: Record<string, unknown>): LibraryEntry {
     status: row.status as GameStatus,
     userRating: row.user_rating as number | null,
     notes: row.notes as string | null,
+    progress: (row.progress ?? null) as GameProgress | null,
     hoursPlayed: row.hours_played as number | null,
     completedAt: row.completed_at as string | null,
     startedAt: row.started_at as string | null,
@@ -233,14 +279,15 @@ export function addToLibrary(
   db: DatabaseSync,
   gameId: number,
   status: GameStatus,
-  options?: Partial<Pick<LibraryEntry, "userRating" | "notes" | "hoursPlayed">>,
+  options?: Partial<Pick<LibraryEntry, "userRating" | "notes" | "progress" | "hoursPlayed">>,
 ): number {
   const row = db.prepare(`
-    INSERT INTO library (game_id, status, user_rating, notes, hours_played)
-    VALUES (?, ?, ?, ?, ?)
+    INSERT INTO library (game_id, status, user_rating, notes, progress, hours_played)
+    VALUES (?, ?, ?, ?, ?, ?)
     ON CONFLICT(game_id) DO NOTHING
     RETURNING id
-  `).get(gameId, status, options?.userRating ?? null, options?.notes ?? null, options?.hoursPlayed ?? null);
+  `).get(gameId, status, options?.userRating ?? null, options?.notes ?? null, options?.progress ?? null,
+    options?.hoursPlayed ?? null);
   const id = row?.id ?? getLibraryEntry(db, gameId)?.id;
   if (typeof id !== "number") throw new Error("Library entry was not saved.");
   return id;
@@ -258,6 +305,7 @@ export function updateLibraryEntry(
       | "status"
       | "userRating"
       | "notes"
+      | "progress"
       | "hoursPlayed"
       | "completedAt"
       | "startedAt"
@@ -278,6 +326,10 @@ export function updateLibraryEntry(
   if (updates.notes !== undefined) {
     fields.push("notes = ?");
     values.push(updates.notes);
+  }
+  if (updates.progress !== undefined) {
+    fields.push("progress = ?");
+    values.push(updates.progress);
   }
   if (updates.hoursPlayed !== undefined) {
     fields.push("hours_played = ?");
@@ -311,17 +363,19 @@ export function removeFromLibrary(db: DatabaseSync, gameId: number): boolean {
   return Number(stmt.run(gameId).changes) > 0;
 }
 
-export type LibraryRowSnapshot = Omit<LibraryEntry, "gameId" | "createdAt" | "updatedAt"> & {
+export type LibraryRowSnapshot = Omit<LibraryEntry, "gameId" | "createdAt" | "updatedAt" | "progress"> & {
+  /** absent in snapshots from clients older than the field; restored as null */
+  progress?: GameProgress | null;
   createdAt: string | null;
   updatedAt: string | null;
 };
 
 export function restoreLibraryEntry(db: DatabaseSync, gameId: number, entry: LibraryRowSnapshot): boolean {
   const restored = db.prepare(`
-    INSERT INTO library (id, game_id, status, user_rating, notes, hours_played, started_at, completed_at, created_at, updated_at)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    INSERT INTO library (id, game_id, status, user_rating, notes, progress, hours_played, started_at, completed_at, created_at, updated_at)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     ON CONFLICT DO NOTHING
-  `).run(entry.id, gameId, entry.status, entry.userRating, entry.notes, entry.hoursPlayed,
+  `).run(entry.id, gameId, entry.status, entry.userRating, entry.notes, entry.progress ?? null, entry.hoursPlayed,
     entry.startedAt, entry.completedAt, entry.createdAt, entry.updatedAt);
   return Number(restored.changes) > 0;
 }
@@ -403,7 +457,8 @@ export function getLibrary(
       }),
       categories: categoriesByGame.get(entry.gameId) ?? [],
     };
-  }).filter(({ game, categories }) =>
+  }).filter(({ game, categories, status, userRating }) =>
+    (!filters?.vibe || isVibeRating({ status, userRating })) &&
     (!filters?.genres?.length || filters.genres.some((genre) => game.genres.includes(genre))) &&
     (!filters?.categories?.length || filters.categories.some((name) => categories.some((category) => category.name === name)))
   );

@@ -1,14 +1,13 @@
-export const statuses = ['backlog', 'playing', 'played', 'dropped', 'wishlist', 'skipped'] as const;
-export type Status = typeof statuses[number];
+import type { Progress, Status } from '../../../src/scale.mjs';
 
-export const statusLabel: Record<Status, string> = {
-  backlog: 'Backlog',
-  playing: 'Playing',
-  played: 'Played',
-  dropped: 'Dropped',
-  wishlist: 'Wishlist',
-  skipped: 'Never for me',
-};
+// the scale's words and types live in src/scale.mjs, shared with the server and the taste model.
+// pages import them from here; never write a status, tier or rating threshold by hand.
+export {
+  CANON_RATING, FAVORITE_RATING, RATING_MAX, RATING_MIN, RATING_STEP,
+  hasPlayed, isVibeRating, playedStatuses, progressHint, progressLabel, progressSteps,
+  statusAction, statusForProgress, statusHint, statusLabel, statuses, tierFor, tiers,
+} from '../../../src/scale.mjs';
+export type { Progress, Status, Tier, TierKey } from '../../../src/scale.mjs';
 
 export interface Game {
   igdbId: number;
@@ -25,6 +24,8 @@ export interface Game {
 export interface LibraryFields {
   status: Status;
   userRating: number | null;
+  /** how far he got; absent on entries from a server that predates the field */
+  progress: Progress | null;
   notes: string | null;
   hoursPlayed: number | null;
 }
@@ -41,6 +42,20 @@ export interface Entry extends LibrarySnapshot {
   game: Game;
 }
 
+/** a refused or failed action call, with the server's status and error code when it sent one */
+export class ActionFailure extends Error {
+  constructor(message: string, readonly status: number, readonly code: string | undefined) {
+    super(message);
+    this.name = 'ActionFailure';
+  }
+}
+
+/** the server's error code for a failed action call, such as `library_changed` */
+export const failureCode = (error: unknown) => error instanceof ActionFailure ? error.code : undefined;
+
+/** the fields a rating panel shows from a shelf entry, and the entry's id when it has one */
+export type EntryFields = Pick<Entry, 'status' | 'userRating' | 'notes' | 'hoursPlayed' | 'progress'> & { id?: number };
+
 export async function action<Result>(name: string, input: object = {}, signal?: AbortSignal): Promise<Result> {
   const response = await fetch(`/api/actions/${name}`, {
     method: 'POST',
@@ -50,7 +65,7 @@ export async function action<Result>(name: string, input: object = {}, signal?: 
   });
   const data = await response.json().catch(() => null);
   if (!response.ok || !data || !('result' in data)) {
-    throw new Error(data?.error?.message ?? 'Backlogged could not reach its local server.');
+    throw new ActionFailure(data?.error?.message ?? 'Backlogged could not reach its local server.', response.status, data?.error?.code);
   }
   return data.result;
 }

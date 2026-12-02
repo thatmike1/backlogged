@@ -1,43 +1,21 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { Link, useSearchParams } from 'react-router-dom';
-import { action, errorMessage, releaseYear, type Entry, type Game, type LibraryFields } from './api';
-import { CoverArt, CoverButton } from './cover';
+// Recall: two queues on one deck. "Discover" deals games not on the shelf yet, in batches;
+// "Unrated" (unrated.tsx) walks shelf games without a score. Both draw through recall-deck.tsx.
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
+import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query';
+import { action, errorMessage, releaseYear, statusAction, statusLabel, tierFor, tiers, type Status } from './api';
+import { useLibrary } from './library';
+import { firstRecallRequest, recallBatchQuery, type BatchRequest, type RecallGame, type Selection } from './queries';
+import { Deck, type DeckCard, type DeckState, type LogLine, type QuickAnswer } from './recall-deck';
+import type { RatingChanges, RatingEntry } from './rating-panel';
+import { notify } from './toast';
 import { UnratedDeck } from './unrated';
+import { useTitle } from './use-title';
+import './shelf.css';
 import './recall.css';
-
-interface RecallProps {
-  entries: Entry[];
-  pending: ReadonlySet<number>;
-  onChange: (game: Game, fields: Partial<LibraryFields>) => Promise<boolean>;
-  onRate: (game: Game, anchor: HTMLElement) => void;
-}
-
-type Selection = { mode: 'recommended' } | { mode: 'favorites' } | { mode: 'year'; year: number } | { mode: 'genre'; genre: string };
-type RecallGame = Game & { recommendation?: { id: number; context: string | null } };
-type Answer = 'played' | 'wishlist' | 'skipped' | 'pass';
-const responseFor = { played: 'played', wishlist: 'accepted', skipped: 'rejected', pass: 'maybe_later' } as const;
-interface BatchRequest {
-  selection: Selection;
-  excludeIds: number[];
-}
-interface BatchResponse {
-  games: RecallGame[];
-  message: string | null;
-}
-type BatchResult = { request: BatchRequest } & (
-  { kind: 'loaded'; batch: BatchResponse } | { kind: 'failed'; message: string }
-);
 
 const currentYear = new Date().getUTCFullYear();
 const maxExclusions = 500;
-export const scores = Array.from({ length: 10 }, (_, index) => index + 1);
-export const tiers = [
-  { key: 'ten', score: 10, label: 'The canon' },
-  { key: 'nine', score: 9, label: 'Would replay' },
-  { key: 'eight', score: 8, label: 'Really good' },
-  { key: 'seven', score: 7, label: 'Fine' },
-  { key: 'six', score: 6, label: 'And below' },
-];
 const choices = [
   { mode: 'recommended', label: 'Suggested to you' },
   { mode: 'favorites', label: 'Near favorites' },
@@ -45,139 +23,105 @@ const choices = [
   { mode: 'genre', label: 'By genre' },
 ] satisfies { mode: Selection['mode']; label: string }[];
 
-// keep exclusions across route visits in this page session.
+const favoritesRequest: BatchRequest = { selection: { mode: 'favorites' }, excludeIds: [] };
+
+// the deck survives a trip to another page: the same batch, the same passes, the same place
+const session = {
+  request: firstRecallRequest,
+  mode: 'recommended' as Selection['mode'],
+  passed: new Set<number>() as ReadonlySet<number>,
+  /** answers in the order he gave them, for the log and the progress bar */
+  order: [] as number[],
+};
+// every game dealt this page session stays out of the next batches
 const seenGames = new Set<number>();
 
-export function tierFor(score: number) {
-  return tiers.find(tier => score >= tier.score)?.key ?? 'six';
+type Response = 'played' | 'accepted' | 'rejected' | 'maybe_later';
+function responseFor(status: Status | undefined): Response {
+  if (status === 'skipped') return 'rejected';
+  if (status === 'wishlist' || status === 'backlog') return 'accepted';
+  return 'played';
 }
 
-export function TierPreview({ entries, batchIds, onRate }: Pick<RecallProps, 'entries' | 'onRate'> & { batchIds: ReadonlySet<number> }) {
-  const rated = entries.flatMap(entry => entry.status === 'played' && entry.userRating !== null
-    ? [{ ...entry, userRating: entry.userRating }]
-    : []);
-  return (
-    <section className="recall-landing" aria-labelledby="recall-landing-title">
-      <header className="recall-landing-header">
-        <h2 id="recall-landing-title">Where they land</h2>
-        <p>Ringed covers joined your shelf in this batch.</p>
-      </header>
-      {tiers.map(tier => {
-        const games = rated.filter(entry => tierFor(entry.userRating) === tier.key).sort((a, b) => (
-          Number(batchIds.has(b.game.igdbId)) - Number(batchIds.has(a.game.igdbId))
-          || b.userRating - a.userRating || a.game.name.localeCompare(b.game.name)
-        ));
-        const preview = games.slice(0, 24);
-        return (
-          <section className={`shelf-lane recall-tier lane-${tier.key}`} key={tier.key} aria-labelledby={`recall-tier-${tier.key}`}>
-            <div className="shelf-lane-label">
-              <span className="tier-number" aria-hidden="true">{tier.score}</span>
-              <h3 id={`recall-tier-${tier.key}`}><span className="sr-only">Tier {tier.score}, </span>{tier.label}</h3>
-              <span>{games.length} {games.length === 1 ? 'game' : 'games'}</span>
-            </div>
-            <ul className="recall-tier-covers">
-              {preview.map(entry => {
-                const isNew = batchIds.has(entry.game.igdbId);
-                return <li key={entry.game.igdbId} className={isNew ? 'recall-tier-new' : undefined}>
-                  <CoverButton entry={entry} onRate={onRate} />
-                  {isNew && <span className="tape recall-new-label">this batch</span>}
-                </li>;
-              })}
-              {games.length > preview.length && <li className="recall-tier-more">+{games.length - preview.length} more</li>}
-            </ul>
-          </section>
-        );
-      })}
-    </section>
-  );
-}
-
-export function RecallHeader({ queue, children }: { queue: 'discover' | 'unrated'; children: ReactNode }) {
-  return <header className="recall-header">
-    <h1 id="recall-title">Recall</h1>
-    <nav className="recall-queues" aria-label="Recall queues">
-      <Link to="/recall" aria-current={queue === 'discover' ? 'page' : undefined}>Discover</Link>
-      <Link to="/recall?queue=unrated" aria-current={queue === 'unrated' ? 'page' : undefined}>Unrated</Link>
-    </nav>
-    <p>{children}</p>
-  </header>;
-}
-
-export function Recall(props: RecallProps) {
+export function Recall() {
+  useTitle('Recall');
   const [params] = useSearchParams();
-  return params.get('queue') === 'unrated' ? <UnratedDeck {...props} /> : <DiscoverDeck {...props} />;
+  return params.get('queue') === 'unrated' ? <UnratedDeck /> : <DiscoverDeck />;
 }
 
-function DiscoverDeck({ entries, pending, onChange, onRate }: RecallProps) {
-  const [mode, setMode] = useState<Selection['mode']>('recommended');
+function DiscoverDeck() {
+  const client = useQueryClient();
+  const { entries, byId, pending, change } = useLibrary();
+  const [request, setRequestState] = useState(session.request);
+  const [mode, setModeState] = useState(session.mode);
+  const [passed, setPassedState] = useState(session.passed);
+  const [order, setOrderState] = useState(session.order);
   const [year, setYear] = useState('2015');
   const [genre, setGenre] = useState('');
-  const [request, setRequest] = useState<BatchRequest>(() => ({ selection: { mode: 'recommended' }, excludeIds: [...seenGames].slice(-maxExclusions) }));
-  const [result, setResult] = useState<BatchResult>();
-  const [passed, setPassed] = useState<ReadonlySet<number>>(() => new Set());
-  const [halfFor, setHalfFor] = useState<number>();
-  const [shortcuts, setShortcuts] = useState(true);
-  const [saveError, setSaveError] = useState<string>();
   const saving = useRef(new Set<number>());
-  // the first visit opens on open suggestions and falls back to favorites when none are waiting
-  const opening = useRef(true);
 
-  useEffect(() => {
-    const controller = new AbortController();
-    const { selection, excludeIds } = request;
-    void action<BatchResponse>('recall.batch', { ...selection, limit: 12, excludeIds }, controller.signal).then(batch => {
-      if (controller.signal.aborted) return;
-      const unique = new Map<number, RecallGame>();
-      for (const game of batch.games) {
-        if (!seenGames.has(game.igdbId) && !unique.has(game.igdbId)) unique.set(game.igdbId, game);
-      }
-      const first = opening.current;
-      opening.current = false;
-      if (first && selection.mode === 'recommended' && !unique.size) {
-        setMode('favorites');
-        setRequest({ selection: { mode: 'favorites' }, excludeIds });
-        return;
-      }
-      setResult({ request, kind: 'loaded', batch: { ...batch, games: [...unique.values()] } });
-    }).catch(error => {
-      if (!controller.signal.aborted) setResult({ request, kind: 'failed', message: errorMessage(error) });
-    });
-    return () => controller.abort();
-  }, [request]);
+  const setRequest = (next: BatchRequest) => { session.request = next; setRequestState(next); };
+  const setMode = (next: Selection['mode']) => { session.mode = next; setModeState(next); };
+  const pass = (id: number) => {
+    session.passed = new Set(session.passed).add(id);
+    setPassedState(session.passed);
+  };
+  const answered = (id: number) => {
+    session.order = [...session.order.filter(item => item !== id), id];
+    setOrderState(session.order);
+  };
 
-  const loading = request !== result?.request;
-  const batch = result?.kind === 'loaded' ? result.batch : undefined;
-  const games = batch?.games ?? [];
-  const batchIds = new Set(games.map(game => game.igdbId));
-  const byId = new Map(entries.map(entry => [entry.game.igdbId, entry]));
-  const upcoming = games.filter(game => !passed.has(game.igdbId) && !byId.has(game.igdbId));
-  const active = loading ? undefined : upcoming[0];
-  const activeId = active?.igdbId;
-  const half = activeId !== undefined && halfFor === activeId;
-  const locked = activeId !== undefined && pending.has(activeId);
-  const finished = games.flatMap(game => {
-    const entry = byId.get(game.igdbId);
-    if (entry?.status === 'played' && entry.userRating !== null) {
-      return [{ game, label: String(entry.userRating), color: tierFor(entry.userRating) }];
-    }
-    if (entry) return [{ game, label: entry.status === 'wishlist' ? 'Want it' : entry.status === 'skipped' ? 'Not for me' : entry.status === 'played' ? 'Played' : 'Saved', color: entry.status }];
-    return passed.has(game.igdbId) ? [{ game, label: 'Haven’t played', color: 'passed' }] : [];
+  // a deck is a snapshot: it never refetches under him; a new batch keeps the current card until it is in
+  const query = useQuery({
+    ...recallBatchQuery(request),
+    placeholderData: keepPreviousData,
+    refetchOnMount: false,
+    refetchOnReconnect: false,
   });
-  const ratedCount = games.filter(game => {
-    const entry = byId.get(game.igdbId);
-    return entry?.status === 'played' && entry.userRating !== null;
-  }).length;
-  const otherCount = finished.length - ratedCount;
+  const batch = query.data;
+  const switching = query.isPlaceholderData;
+  const games = useMemo(() => {
+    const unique = new Map<number, RecallGame>();
+    for (const game of batch?.games ?? []) if (!unique.has(game.igdbId)) unique.set(game.igdbId, game);
+    return [...unique.values()];
+  }, [batch]);
 
+  // the first visit opens on open suggestions; with none waiting it falls back to favorites, fetched alongside
+  const opening = request === firstRecallRequest;
+  useEffect(() => {
+    if (opening) void client.prefetchQuery(recallBatchQuery(favoritesRequest));
+  }, [opening, client]);
+  const fallBack = opening && !switching && batch !== undefined && games.length === 0;
+  useEffect(() => {
+    if (!fallBack) return;
+    session.mode = 'favorites';
+    setModeState('favorites');
+    session.request = favoritesRequest;
+    setRequestState(favoritesRequest);
+  }, [fallBack]);
+
+  const upcoming = games.filter(game => !passed.has(game.igdbId) && !byId.has(game.igdbId));
+  const activeId = upcoming[0]?.igdbId;
   useEffect(() => {
     if (activeId !== undefined) seenGames.add(activeId);
   }, [activeId]);
 
+  const inBatch = new Set(games.map(game => game.igdbId));
+  const finished = order.filter(id => inBatch.has(id) && (byId.has(id) || passed.has(id)));
+  const log: LogLine[] = finished.map(id => {
+    const game = games.find(item => item.igdbId === id)!;
+    const entry = byId.get(id);
+    if (!entry) return { game, label: 'Haven’t played', tone: 'passed' };
+    if (entry.userRating !== null) return { game, label: String(entry.userRating), tone: tierFor(entry.userRating).key };
+    return { game, label: statusLabel[entry.status], tone: entry.status };
+  });
+  const ratedCount = log.filter(line => tiersTone(line.tone)).length;
+  const landedKey = finished.filter(id => byId.has(id)).join(',');
+  const landed = useMemo(() => new Set(landedKey ? landedKey.split(',').map(Number) : []), [landedKey]);
+
   function load(selection: Selection) {
     const excludeIds = [...new Set([...seenGames, ...pending, ...saving.current])].slice(-maxExclusions);
     setRequest({ selection, excludeIds });
-    setHalfFor(undefined);
-    setSaveError(undefined);
   }
 
   function chooseMode(next: Selection['mode']) {
@@ -186,138 +130,98 @@ function DiscoverDeck({ entries, pending, onChange, onRate }: RecallProps) {
   }
 
   // an answer to a logged suggestion closes it, so the Suggested queue only holds open ones
-  function respond(game: RecallGame, answer: Answer) {
+  function respond(game: RecallGame, response: Response) {
     if (!game.recommendation) return;
-    void action('recommendation.respond', { id: game.recommendation.id, response: responseFor[answer] }).catch(error => setSaveError(errorMessage(error)));
+    void action('recommendation.respond', { id: game.recommendation.id, response })
+      .catch(error => notify.error(`Couldn’t close the suggestion for ${game.name}. ${errorMessage(error)}`));
   }
 
-  function pass(game: RecallGame) {
-    if (pending.has(game.igdbId) || saving.current.has(game.igdbId)) return;
-    seenGames.add(game.igdbId);
-    setPassed(previous => new Set(previous).add(game.igdbId));
-    setHalfFor(undefined);
-    setSaveError(undefined);
-    respond(game, 'pass');
-  }
-
-  async function save(game: RecallGame, status: 'played' | 'wishlist' | 'skipped', userRating: number | null = null) {
+  async function save(card: DeckCard, changes: RatingChanges, opened: RatingEntry | null) {
+    const game = card.game as RecallGame;
     const id = game.igdbId;
-    if (pending.has(id) || saving.current.has(id)) return;
+    if (pending.has(id) || saving.current.has(id)) return false;
     saving.current.add(id);
     seenGames.add(id);
-    setHalfFor(undefined);
-    setSaveError(undefined);
+    answered(id);
     try {
-      if (await onChange(game, { status, userRating })) respond(game, status);
-    } catch (error) {
-      setSaveError(errorMessage(error));
+      const saved = await change(game, changes, opened);
+      if (saved) respond(game, responseFor(changes.status));
+      return saved;
     } finally {
       saving.current.delete(id);
     }
   }
 
-  useEffect(() => {
-    if (!active || locked || !shortcuts) return;
-    const game = active;
-    function onKey(event: KeyboardEvent) {
-      if (event.defaultPrevented || event.repeat || event.isComposing || event.altKey || event.ctrlKey || event.metaKey
-        || document.querySelector('dialog[open]')
-        || (event.target instanceof HTMLElement && (event.target.isContentEditable || event.target.closest('input, select, textarea')))) return;
-      const key = event.key.toLowerCase();
-      if (/^[0-9]$/.test(key)) {
-        const value = Number(key) || 10;
-        void save(game, 'played', value + (half && value < 10 ? 0.5 : 0));
-      } else if (key === 'n') pass(game);
-      else if (key === 'p') void save(game, 'played');
-      else if (key === 'x') void save(game, 'skipped');
-      else if (key === 'w') void save(game, 'wishlist');
-      else if (key === '.') setHalfFor(half ? undefined : game.igdbId);
-      else return;
-      event.preventDefault();
-    }
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  });
+  const cards: DeckCard[] = upcoming.map(game => ({
+    game,
+    meta: [releaseYear(game.releaseDate), game.genres.slice(0, 2).join(', '), game.platforms.slice(0, 3).join(', ')].filter(Boolean).join(' · '),
+    context: game.recommendation?.context,
+  }));
 
-  return (
-    <main className="recall" id="main-content">
-      <section className="recall-deck" aria-labelledby="recall-title">
-        <RecallHeader queue="discover">Games not on your shelf yet. Played it? Tap a number, or keep it unrated. Suggestions you haven’t answered come first.</RecallHeader>
-        <div className="recall-batches" role="group" aria-label="Find a batch">
-          {choices.map(choice => <button key={choice.mode} type="button" className="recall-batch-choice" aria-pressed={mode === choice.mode} onClick={() => chooseMode(choice.mode)}>{choice.label}</button>)}
-          {(mode === 'favorites' || mode === 'recommended') && <button className="recall-batch-choice" type="button" disabled={loading} onClick={() => load({ mode })}>New batch</button>}
-        </div>
-        {(mode === 'year' || mode === 'genre') && <form className="recall-batch-form" onSubmit={event => {
-          event.preventDefault();
-          if (mode === 'year') load({ mode, year: Number(year) });
-          if (mode === 'genre' && genre.trim()) load({ mode, genre: genre.trim() });
-        }}>
-          {mode === 'year' ? <label>Release year <input type="number" min="1950" max={currentYear} required value={year} onChange={event => setYear(event.target.value)} /></label> :
-            <label>Genre <input list="recall-genres" required maxLength={80} value={genre} onChange={event => setGenre(event.target.value)} placeholder="e.g. Platform" />
-              <datalist id="recall-genres">
-                {[...new Set(['Adventure', 'Platform', 'Puzzle', 'Role-playing (RPG)', 'Shooter', 'Strategy', ...entries.flatMap(entry => entry.game.genres)])].sort().map(name => <option key={name} value={name} />)}
-              </datalist>
-            </label>}
-          <button type="submit" className="press-button">New batch</button>
-        </form>}
-        {loading ? <p className="recall-state" role="status">Finding games…</p> : result?.kind === 'failed' ? (
-          <div className="recall-state">
-            <p role="alert">{result.message}</p>
-            <button type="button" className="press-button" onClick={() => load(request.selection)}>Try again</button>
-          </div>
-        ) : games.length ? <>
-          <div className="recall-progress">
-            <span>{active ? <><b>{finished.length + 1}</b> of <b>{games.length}</b></> : <><b>{games.length}</b> done</>}</span>
-            <div className="recall-progress-bar" role="progressbar" aria-label="Batch progress" aria-valuenow={finished.length} aria-valuemax={games.length}>
-              {finished.map(({ game, color }) => <span key={game.igdbId} className={`recall-progress-${color}`} style={{ width: `${100 / games.length}%` }} />)}
-            </div>
-            <span>{ratedCount} rated{otherCount > 0 && `, ${otherCount} other`}</span>
-          </div>
-          {batch?.message && <p className="recall-catalog-message" role="status">{batch.message}</p>}
-          {active ? <>
-            <article className="recall-card" aria-labelledby="recall-game-title">
-              <div className="recall-stack" aria-hidden="true">
-                {upcoming.slice(1, 3).reverse().map(queued => <span className="recall-stack-back" key={queued.igdbId}><CoverArt game={queued} /></span>)}
-                <span className="recall-stack-front"><CoverArt game={active} /></span>
-              </div>
-              <div>
-                <h2 id="recall-game-title" aria-live="polite">{active.name}</h2>
-                <p className="recall-game-meta">{[releaseYear(active.releaseDate), active.genres.slice(0, 2).join(', '), active.platforms.slice(0, 3).join(', ')].filter(Boolean).join(' · ')}</p>
-                {active.recommendation?.context && <p className="recall-context">{active.recommendation.context}</p>}
-                <p className="recall-ask">Played it? How was it?</p>
-              </div>
-            </article>
-            <div className="recall-controls">
-              <div className="recall-scores" role="group" aria-label={`Rate ${active.name}`}>
-                {scores.map(score => {
-                  const value = half && score < 10 ? score + 0.5 : score;
-                  const key = score === 10 ? '0' : String(score);
-                  return <button key={score} className="press-button recall-score" type="button" disabled={locked} aria-label={`Rate ${value} out of 10`} aria-keyshortcuts={shortcuts ? key : undefined} onClick={() => void save(active, 'played', value)}>
-                    {shortcuts && <kbd aria-hidden="true">{key}</kbd>}{value}
-                  </button>;
-                })}
-              </div>
-              <div className="recall-actions">
-                <button className="press-button" type="button" disabled={locked} aria-keyshortcuts={shortcuts ? 'P' : undefined} onClick={() => void save(active, 'played')}>Played, no score {shortcuts && <kbd aria-hidden="true">P</kbd>}</button>
-                <button className="press-button" type="button" disabled={locked} aria-keyshortcuts={shortcuts ? 'N' : undefined} onClick={() => pass(active)}>Haven’t played {shortcuts && <kbd aria-hidden="true">N</kbd>}</button>
-                <button className="press-button" type="button" disabled={locked} aria-keyshortcuts={shortcuts ? 'X' : undefined} onClick={() => void save(active, 'skipped')}>Not for me {shortcuts && <kbd aria-hidden="true">X</kbd>}</button>
-                <button className="press-button" type="button" disabled={locked} aria-keyshortcuts={shortcuts ? 'W' : undefined} onClick={() => void save(active, 'wishlist')}>Want it {shortcuts && <kbd aria-hidden="true">W</kbd>}</button>
-                <button className="press-button recall-half" type="button" disabled={locked} aria-label="Add a half point to the next rating" aria-keyshortcuts={shortcuts ? '.' : undefined} aria-pressed={half} onClick={() => setHalfFor(half ? undefined : activeId)}>+½ {shortcuts && <kbd aria-hidden="true">.</kbd>}</button>
-                <button className="text-button recall-shortcuts" type="button" aria-pressed={shortcuts} onClick={() => setShortcuts(previous => !previous)}>Keyboard shortcuts</button>
-              </div>
-              {saveError && <p role="alert">{saveError}</p>}
-            </div>
-          </> : <div className="recall-state">
-            <p role="status">Batch complete.</p>
-            <button type="button" className="press-button" onClick={() => { setMode(request.selection.mode); load(request.selection); }}>Another batch</button>
-          </div>}
-          {finished.length > 0 && <section className="recall-log" aria-labelledby="recall-log-title">
-            <h2 id="recall-log-title">This batch so far</h2>
-            <ul>{finished.map(({ game, label }) => <li key={game.igdbId}><CoverArt game={game} /><span>{game.name}</span><b>{label}</b></li>)}</ul>
-          </section>}
-        </> : <p className="recall-state" role="status">{batch?.message ?? 'No new games match this batch.'}</p>}
-      </section>
-      <TierPreview entries={entries} batchIds={batchIds} onRate={onRate} />
-    </main>
-  );
+  const answers = (card: DeckCard): QuickAnswer[] => {
+    const game = card.game as RecallGame;
+    return [
+      { key: 'n', label: 'Haven’t played', run: () => {
+        seenGames.add(game.igdbId);
+        answered(game.igdbId);
+        pass(game.igdbId);
+        respond(game, 'maybe_later');
+      } },
+      { key: 'x', label: statusAction.skipped ?? statusLabel.skipped, run: api => void api.save({ status: 'skipped' }) },
+      { key: 'w', label: statusAction.wishlist ?? statusLabel.wishlist, run: api => void api.save({ status: 'wishlist' }) },
+    ];
+  };
+
+  const state: DeckState = !batch
+    ? (query.isError ? { kind: 'failed', message: errorMessage(query.error), retry: () => void query.refetch() } : { kind: 'waiting' })
+    : games.length === 0
+      ? (fallBack ? { kind: 'waiting' } : { kind: 'empty', children: <p>{batch.message ?? 'No new games match this batch.'}</p> })
+      : { kind: 'ready' };
+
+  const controls = <div className="recall-batch">
+    <div className="recall-batches" role="group" aria-label="Find a batch">
+      {choices.map(choice => <button key={choice.mode} type="button" className="recall-batch-choice" aria-pressed={mode === choice.mode} onClick={() => chooseMode(choice.mode)}>{choice.label}</button>)}
+      {(mode === 'favorites' || mode === 'recommended') && <button className="recall-batch-choice recall-batch-new" type="button" aria-busy={switching || undefined} disabled={switching} onClick={() => load({ mode })}>New batch</button>}
+    </div>
+    {(mode === 'year' || mode === 'genre') && <form className="recall-batch-form" onSubmit={event => {
+      event.preventDefault();
+      if (mode === 'year') load({ mode, year: Number(year) });
+      if (mode === 'genre' && genre.trim()) load({ mode, genre: genre.trim() });
+    }}>
+      {mode === 'year' ? <label>Release year <input type="number" min="1950" max={currentYear} required value={year} onChange={event => setYear(event.target.value)} /></label> :
+        <label>Genre <input list="recall-genres" required maxLength={80} value={genre} onChange={event => setGenre(event.target.value)} placeholder="e.g. Platform" />
+          <datalist id="recall-genres">
+            {[...new Set(['Adventure', 'Platform', 'Puzzle', 'Role-playing (RPG)', 'Shooter', 'Strategy', ...entries.flatMap(entry => entry.game.genres)])].sort().map(name => <option key={name} value={name} />)}
+          </datalist>
+        </label>}
+      <button type="submit" className="press-button" aria-busy={switching || undefined} disabled={switching}>New batch</button>
+    </form>}
+  </div>;
+
+  return <Deck
+    queue="discover"
+    intro="Games not on your shelf yet. Played it? Rate it on the slider or with the number keys, say how far you got, and save. Suggestions you haven’t answered come first."
+    controls={controls}
+    state={state}
+    cards={cards}
+    progress={{
+      label: 'Batch progress',
+      done: finished.length,
+      total: games.length,
+      segments: finished.map((id, index) => ({ id, tone: log[index].tone })),
+      summary: `${ratedCount} rated${finished.length > ratedCount ? `, ${finished.length - ratedCount} other` : ''}`,
+    }}
+    note={batch?.message && games.length ? batch.message : null}
+    finished={<>
+      <p>Batch complete.</p>
+      <button type="button" className="press-button" disabled={switching} onClick={() => load(request.selection)}>Another batch</button>
+    </>}
+    answers={answers}
+    save={save}
+    log={[...log].reverse()}
+    entries={entries}
+    landed={landed}
+  />;
 }
+
+const tiersTone = (tone: string) => tiers.some(tier => tier.key === tone);

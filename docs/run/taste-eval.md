@@ -1,8 +1,10 @@
 # Taste evaluation
 
-The live blend scored **0.687 AUC and 0.606 NDCG@10** at placing held-out favorites above skips and ratings of 6 or lower. The genre baseline scored 0.642 AUC and 0.559 NDCG@10. Removing the public-rating prior improved that comparison and the skip-only comparison. Public ratings led on the played-only comparison, which has 10 low-rated games.
+Every stored rating moved down one point on 2 Dec 2026, and the eval's cut points moved with it (`LOVED_RATING` and `LOW_RATING` in `src/scale.mjs`): the favourites are now rated 8 or higher and the low ratings 5 or lower, the same games as 9+ and ≤6 before, and every score below is unchanged.
 
-| Scorer | 9+ vs skipped or ≤6 (43 / 86) | 9+ vs skipped (43 / 72) | 9+ vs played ≤6 (43 / 10) |
+The live blend scored **0.687 AUC and 0.606 NDCG@10** at placing held-out favorites above skips and ratings of 5 or lower. The genre baseline scored 0.642 AUC and 0.559 NDCG@10. Removing the public-rating prior improved that comparison and the skip-only comparison. Public ratings led on the played-only comparison, which has 10 low-rated games.
+
+| Scorer | 8+ vs skipped or ≤5 (43 / 86) | 8+ vs skipped (43 / 72) | 8+ vs played ≤5 (43 / 10) |
 | --- | ---: | ---: | ---: |
 | Constant score | 0.500 / 0.366 | 0.500 / 0.411 | 0.500 / 0.892 |
 | Public quality only | 0.549 / 0.416 | 0.512 / 0.421 | **0.847 / 0.990** |
@@ -21,16 +23,16 @@ node --test taste/taste.test.mjs
 node taste/eval.mjs
 ```
 
-Verified on Node 26.8.1. All 10 synthetic tests passed. Two consecutive judge runs produced byte-identical JSON. The CLI opens the root `backlogged.db` using Node SQLite's read-only mode. The seed contains 189 library entries joined to games, and its SHA-256 before and after the evaluation was `cd9a4e4b9511a68d84b05ea382a9ce444f11b5b1f4c0b3571ec5f644d1e5f722`. Its Git object matched `HEAD:backlogged.db`. [Node 22.18 SQLite API](https://github.com/nodejs/node/blob/v22.18.0/doc/api/sqlite.md#new-databasesyncpath-options)
+Verified on Node 26.8.1. All 10 synthetic tests passed. Two consecutive judge runs produced byte-identical JSON. The CLI opens the root `backlogged.db` using Node SQLite's read-only mode. The seed contains 189 library entries joined to games, and its SHA-256 before and after the evaluation was `cd9a4e4b9511a68d84b05ea382a9ce444f11b5b1f4c0b3571ec5f644d1e5f722`. Its Git object matched `HEAD:backlogged.db`. The rating shift rewrote the seed, whose SHA-256 is now `50e3345d4df25ad7cfa2eddf1ab5016d46d03f360893f4165dfae5303c16fdbf`; the eval prints the same scores on it. [Node 22.18 SQLite API](https://github.com/nodejs/node/blob/v22.18.0/doc/api/sqlite.md#new-databasesyncpath-options)
 
 ## Folds and baselines
 
 `backlogged-v1` assigns each IGDB ID to one of five folds. First split the joined library into strata in this order.
 
 1. Skipped.
-2. Played and rated 9 or higher.
-3. Played and rated 6 or lower.
-4. Dropped and rated 6 or lower.
+2. Played and rated 8 or higher.
+3. Played and rated 5 or lower.
+4. Dropped and rated 5 or lower.
 5. Remaining entries grouped by their exact status.
 
 Within each stratum, sort by the hex SHA-256 of the UTF-8 string `backlogged-v1:<igdbId>`, breaking ties by ascending numeric ID. Assign sorted index `i` to fold `i % 5`, starting at zero. Train on four folds and rank the fifth as unseen candidates. The primary fold sizes are (positives, negatives) `(9,18), (9,18), (9,17), (8,17), (8,16)`. Other rows train the learner on their respective folds, then drop out of the endpoint metrics. For AUC, a tied favorite/negative pair counts as half a success. NDCG@10 uses binary relevance and the expected gain of random ordering within a tie. Fold scores are averaged with equal weights.
@@ -60,7 +62,7 @@ These 189 entries reflect one person's recalled and preselected library. A skip 
 
 The oneset CLI backfilled all 189 games on the ignored working copy. The metadata-only overlay above then verified the same fixed folds and fitted label counts. The committed seed remained byte-identical. Enriched metadata raises the live blend from 0.687 to 0.776 AUC on the main comparison. All results below keep the same prior weight and folds.
 
-| Scorer | 9+ vs skipped or ≤6 | 9+ vs skipped | 9+ vs played ≤6 |
+| Scorer | 8+ vs skipped or ≤5 | 8+ vs skipped | 8+ vs played ≤5 |
 | --- | ---: | ---: | ---: |
 | Public quality only | 0.568 / 0.442 | 0.535 / 0.449 | **0.849 / 0.977** |
 | Genre average | 0.642 / 0.559 | 0.672 / 0.638 | 0.417 / 0.873 |

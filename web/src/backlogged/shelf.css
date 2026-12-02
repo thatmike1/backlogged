@@ -1,0 +1,94 @@
+/* the Shelf page. Recall's tier preview borrows .shelf-lane and .shelf-lane-label from here. */
+
+.shelf-header {
+  display: flex;
+  align-items: end;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 15px 28px;
+  padding: 22px clamp(15px, 1.9vw, 38px);
+  border-bottom: 2px solid var(--ink);
+}
+.shelf-header h1 small { margin-left: .65em; color: var(--muted); font: 600 1rem var(--text); letter-spacing: normal; }
+.shelf-controls { display: flex; align-items: end; flex-wrap: wrap; gap: 10px 16px; }
+.shelf { position: relative; }
+.shelf-toggle { gap: 7px; transition-property: transform, box-shadow, background-color, color; }
+.shelf-toggle[aria-pressed='true'] { background: var(--lilac); }
+.shelf-vibe-mark { font: 700 1.05rem/1 var(--display); color: #955800; }
+.shelf-vibe small { min-width: 1.4em; padding: 0 5px; border: 1.5px solid currentColor; border-radius: 99px; font-size: .74rem; font-weight: 700; text-align: center; }
+.shelf-vibe[aria-pressed='true'] { background: #fff1d6; }
+.shelf-controls label { display: grid; gap: 4px; font-size: .83rem; font-weight: 700; }
+.shelf-controls input, .shelf-controls select {
+  width: 100%;
+  min-width: 0;
+  padding: 6px 9px;
+  border: 2px solid var(--ink);
+  border-radius: 7px;
+  background: white;
+  font-size: 1rem;
+}
+@media (hover: hover) and (pointer: fine) {
+  .shelf-controls input:hover, .shelf-controls select:hover { border-color: var(--focus); }
+}
+.shelf-lane {
+  --lane-color: var(--grey);
+  --lane-ink: #5d5268;
+  --cover-width: clamp(84px, 6.18vw, 119px);
+  display: grid;
+  grid-template-columns: clamp(112px, 10vw, 170px) minmax(0, 1fr);
+  border-bottom: 2px solid var(--ink);
+  background: var(--lane-color);
+}
+.shelf-compact .shelf-lane { --cover-width: clamp(56px, 4.65vw, 82px); }
+.shelf-compact .cover-button .cover-rating-whole { opacity: 0; }
+.shelf-compact .cover-button:is(:hover, :focus-visible) .cover-rating-whole { opacity: 1; }
+.shelf-compact .cover-title { display: block; white-space: nowrap; text-overflow: ellipsis; }
+.shelf-compact .cover-note { font-size: .63rem; }
+.shelf-covers .shelf-grid-more { flex: 0 0 auto; align-self: center; }
+.lane-playing, .lane-wishlist, .lane-backlog { --lane-color: #f0e9fa; }
+.shelf-lane-label { display: flex; flex-direction: column; align-items: start; padding: 15px 0 12px clamp(13px, 1.9vw, 38px); }
+.shelf-lane-label h2 { font-size: .98rem; line-height: 1.15; margin: 4px 0; }
+.shelf-lane-label > span:not(.tier-number) { font-size: .83rem; color: var(--muted); }
+.lane-toggle {
+  margin-top: 9px;
+  line-height: 1.1;
+  padding: 3px 5px;
+  border: 1px solid var(--ink);
+  border-radius: 4px;
+  background: #ffffff70;
+  font-weight: 600;
+  font-size: .74rem;
+  transition: background-color var(--duration-hover) ease, box-shadow var(--duration-hover) var(--ease-out), transform var(--duration-hover) var(--ease-out);
+}
+@media (hover: hover) and (pointer: fine) {
+  .lane-toggle:hover { background: white; box-shadow: 2px 2px 0 var(--ink); transform: translate(var(--lift), var(--lift)); }
+}
+.lane-toggle:active { transform: translate(calc(var(--sink) / 2), calc(var(--sink) / 2)); box-shadow: 0 0 0 var(--ink); transition-duration: var(--duration-press); }
+.shelf-covers {
+  position: relative;
+  gap: clamp(12px, .95vw, 22px);
+  padding: 13px clamp(13px, 1.9vw, 38px) 12px 8px;
+  scrollbar-color: var(--lane-ink) var(--lane-color);
+  scroll-padding-inline: 8px;
+}
+.shelf-covers > li { flex: 0 0 var(--cover-width); min-width: 0; }
+.lane-skipped .cover-art, .lane-dropped .cover-art { filter: grayscale(.85); }
+@media (hover: hover) and (pointer: fine) {
+  .lane-skipped .cover-button:hover .cover-art, .lane-dropped .cover-button:hover .cover-art { filter: none; }
+}
+
+@media (max-width: 640px) {
+  .shelf-header { padding: 14px 12px; align-items: stretch; }
+  .shelf-controls { width: 100%; gap: 8px; }
+  .shelf-controls label:first-child { flex: 1 1 112px; }
+  .shelf-controls label:nth-child(2) { flex: 0 1 116px; }
+  .shelf-toggle { min-height: 36px; }
+  .shelf-lane { grid-template-columns: minmax(0, 1fr); --cover-width: 78px; }
+  .shelf-compact .shelf-lane { --cover-width: 66px; }
+  .shelf-lane-label { flex-direction: row; align-items: center; gap: 8px; padding: 9px 14px 0; }
+  .shelf-lane-label h2 { font-size: .91rem; }
+  .shelf-lane-label .tier-number { font-size: 2rem; }
+  .shelf-lane-label > span:not(.tier-number) { font-size: .75rem; white-space: nowrap; }
+  .lane-toggle { margin: 0 0 0 auto; min-height: 33px; }
+  .shelf-covers { padding: 10px 26px 10px 14px; }
+}

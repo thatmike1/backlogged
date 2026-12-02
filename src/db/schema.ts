@@ -37,6 +37,7 @@ CREATE TABLE IF NOT EXISTS library (
   status TEXT NOT NULL CHECK (status IN ('backlog', 'playing', 'played', 'dropped', 'wishlist', 'skipped')),
   user_rating REAL CHECK (user_rating >= 1 AND user_rating <= 10),
   notes TEXT,
+  progress TEXT CHECK (progress IN ('tried', 'abandoned', 'drifted', 'finished', 'replayed')),
   hours_played REAL,
   completed_at TEXT,
   started_at TEXT,
@@ -93,7 +94,28 @@ CREATE TABLE IF NOT EXISTS comparisons (
   created_at TEXT DEFAULT CURRENT_TIMESTAMP,
   CHECK (left_game_id <> right_game_id)
 );
+
+-- one row per one-off data migration that must never run twice; see src/db/rating-shift.ts
+CREATE TABLE IF NOT EXISTS migrations (
+  name TEXT PRIMARY KEY,
+  state TEXT NOT NULL,
+  applied_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+
+-- every rating as it was before the shift down one point (2 Dec 2026), so the shift can be checked and undone
+CREATE TABLE IF NOT EXISTS rating_shift (
+  library_id INTEGER PRIMARY KEY,
+  game_id INTEGER NOT NULL,
+  original_rating REAL NOT NULL,
+  original_updated_at TEXT,
+  shifted_at TEXT NOT NULL
+);
 `;
+
+/** columns added to existing tables after the first schema; getDb adds any that a database lacks */
+export const columnAdditions = [
+  { table: "library", column: "progress", definition: "progress TEXT CHECK (progress IN ('tried', 'abandoned', 'drifted', 'finished', 'replayed'))" },
+] as const;
 
 /**
  * default categories to seed the database with

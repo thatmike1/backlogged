@@ -6,7 +6,7 @@
 
 Compare a single ridge regression with the unchanged live nearest-neighbor blend. Both get the same public metadata snapshot and use the existing fixed and franchise-held-out five-fold assignments. Fit a single scorer per fold and use its rankings for all three endpoints.
 
-The probe fits +1 for played favorites rated 9 or higher and −1 for skips and played or dropped games rated 6 or lower. It uses binary named metadata (genres, themes, modes, keywords, perspective, developer/company, and franchise) and public summary and storyline words. The vocabulary uses only primary-labeled training rows, drops features seen in fewer than two training games and caps text at the 512 most frequent training terms, breaking ties lexically. Vocabulary counts are per game. Named features share a unit-length block. Text features use training IDF and a separate unit-length block scaled by √0.55. The probe ignores titles, IDs, release dates and family links as predictors. Family links are used to form folds.
+The probe fits +1 for played favorites rated 8 or higher and −1 for skips and played or dropped games rated 5 or lower (9 and 6 before the ratings moved down a point on 2 Dec 2026; `LOVED_RATING` and `LOW_RATING` in `src/scale.mjs`, same games, same scores). It uses binary named metadata (genres, themes, modes, keywords, perspective, developer/company, and franchise) and public summary and storyline words. The vocabulary uses only primary-labeled training rows, drops features seen in fewer than two training games and caps text at the 512 most frequent training terms, breaking ties lexically. Vocabulary counts are per game. Named features share a unit-length block. Text features use training IDF and a separate unit-length block scaled by √0.55. The probe ignores titles, IDs, release dates and family links as predictors. Family links are used to form folds.
 
 Fit an unpenalized intercept and weights using squared error, with L2 coefficient 0.25 against the mean loss. This shrinks sparse effects on the small seed. The fixed optimizer uses 120 full-batch gradient steps of size 0.25. Score with the linear prediction plus the production public-quality term at weight 0.30. The ±1 targets are on the scale of the live taste signals. These choices define one candidate with no sweep.
 
@@ -18,12 +18,12 @@ Scores are unweighted five-fold means. AUC gives half credit to tied pairs, and 
 
 | Split | Endpoint | Live AUC / NDCG@10 | Ridge AUC / NDCG@10 | Ridge − live |
 | --- | --- | ---: | ---: | ---: |
-| Fixed | 9+ vs skipped or rated ≤6 | 0.778 / 0.704 | 0.701 / 0.578 | −0.077 / −0.126 |
-| Fixed | 9+ vs skipped | 0.776 / 0.737 | 0.687 / 0.608 | −0.088 / −0.129 |
-| Fixed | 9+ vs played ≤6 | 0.810 / 0.960 | 0.843 / 0.975 | +0.033 / +0.015 |
-| Family-held-out | 9+ vs skipped or rated ≤6 | 0.728 / 0.611 | 0.675 / 0.520 | −0.053 / −0.092 |
-| Family-held-out | 9+ vs skipped | 0.722 / 0.628 | 0.659 / 0.568 | −0.063 / −0.060 |
-| Family-held-out | 9+ vs played ≤6 | 0.801 / 0.961 | 0.847 / 0.988 | +0.046 / +0.027 |
+| Fixed | 8+ vs skipped or rated ≤5 | 0.778 / 0.704 | 0.701 / 0.578 | −0.077 / −0.126 |
+| Fixed | 8+ vs skipped | 0.776 / 0.737 | 0.687 / 0.608 | −0.088 / −0.129 |
+| Fixed | 8+ vs played ≤5 | 0.810 / 0.960 | 0.843 / 0.975 | +0.033 / +0.015 |
+| Family-held-out | 8+ vs skipped or rated ≤5 | 0.728 / 0.611 | 0.675 / 0.520 | −0.053 / −0.092 |
+| Family-held-out | 8+ vs skipped | 0.722 / 0.628 | 0.659 / 0.568 | −0.063 / −0.060 |
+| Family-held-out | 8+ vs played ≤5 | 0.801 / 0.961 | 0.847 / 0.988 | +0.046 / +0.027 |
 
 The primary comparison includes 43 favorites and 86 negatives, including 72 skips and 10 low-rated played games. The probe won each grouped primary metric in one of five folds and neither fixed primary metric in any fold. Played-only has just two negatives per fold, so its gains are descriptive.
 

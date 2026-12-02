@@ -16,6 +16,7 @@
   background: var(--lane-color, var(--grey));
   border-bottom: 2px solid var(--ink);
   overflow-wrap: anywhere;
+  transition: background-color var(--duration-panel) ease;
 }
 
 .game-page-rating {
@@ -40,6 +41,28 @@
 
 .game-page-rating strong { font-size: 1.15rem; }
 .game-page-rating p, .game-page-meta { color: var(--muted); }
+/* a vibe rating: the number is drawn dashed, as on a cover, and says so under the tier */
+.game-page-number-vibe { text-decoration: underline dashed 3px; text-decoration-color: color-mix(in srgb, var(--lane-ink, var(--ink)) 55%, transparent); text-underline-offset: .12em; }
+.game-page-rating .game-page-vibe {
+  padding: 1px 8px 2px;
+  border: 1.5px dashed var(--ink);
+  border-radius: 999px;
+  background: var(--paper);
+  color: var(--ink);
+  font-size: .84rem;
+  font-weight: 700;
+}
+.game-page-rating .game-page-progress { color: var(--ink); font-weight: 600; }
+/* finished more than once is his highest praise, and reads like it */
+.game-page-rating .game-page-progress-replayed {
+  margin-top: 2px;
+  padding: 2px 9px 3px;
+  border: 2px solid var(--ink);
+  border-radius: 8px;
+  box-shadow: 2px 2px 0 var(--ink);
+  background: white;
+  font-weight: 800;
+}
 
 .game-page-hero-cover { grid-area: cover; min-width: 0; }
 .game-page-hero-cover .cover-art {
@@ -109,36 +132,15 @@
   margin-bottom: 6px;
   font-size: 1.1rem;
 }
+.game-page-fit { overflow: hidden; }
 .game-page-fit p { color: var(--muted); }
+.game-page-fit-skeleton { margin-top: 9px; font-size: 1rem; line-height: 1.45; gap: .75em; }
 .game-page-fit ul {
   display: grid;
   gap: 6px;
   margin-top: 7px;
   line-height: 1.45;
 }
-.game-page-source {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  max-width: 100%;
-  padding: 2px 4px;
-  border: 1px solid var(--ink);
-  border-radius: 5px;
-  font-weight: 800;
-  font-size: .87rem;
-  text-decoration: none;
-  vertical-align: middle;
-}
-.game-page-source:hover { background: var(--lilac); color: var(--ink); text-decoration: underline; }
-.game-page-source img { width: 14px; aspect-ratio: 3 / 4; object-fit: cover; border-radius: 2px; }
-.game-page-source strong {
-  padding: 0 4px;
-  border-radius: 3px;
-  color: white;
-  background: var(--ink);
-  font: 700 .76rem/1.35 var(--display);
-}
-
 .game-page-similar-header {
   display: flex;
   align-items: baseline;
@@ -161,12 +163,12 @@
 .game-page-lane-saved { --related-cover: clamp(88px, 6.5vw, 125px); background: #f3eef9; }
 .game-page-lane-rejected { --related-cover: clamp(62px, 4.4vw, 92px); background: var(--grey); }
 .game-page-lane-label { padding: 16px 10px 16px var(--game-gutter); }
-.game-page-lane-label > span {
+.game-page-lane-marker {
   display: block;
   margin-bottom: 14px;
   font: 700 clamp(3rem, 4.2vw, 5.3rem)/.95 var(--display);
 }
-.game-page-lane-rejected .game-page-lane-label > span { color: var(--muted); }
+.game-page-lane-rejected .game-page-lane-marker { color: var(--muted); }
 .game-page-lane-label h3 { font-size: 1rem; line-height: 1.15; }
 .game-page-lane-label small { font-size: .87rem; }
 
@@ -183,12 +185,8 @@
 .game-page-more-covers { display: block; margin-top: 8px; font-size: .86rem; }
 .game-page-covers li { flex: 0 0 var(--related-cover); min-width: 0; }
 .game-page-covers .cover-placeholder, .game-page-pick-cover .cover-placeholder { font-size: .79rem; }
-.game-page-cover-link { display: block; text-decoration: none; }
-.game-page-cover-link:hover .cover-title { text-decoration: underline; }
-.game-page-cover-link:hover .cover-art { box-shadow: 3px 3px 0 var(--ink); }
 .game-page-lane-rejected .cover-art { filter: grayscale(1); opacity: .8; }
-.game-page-lane-rejected .game-page-cover-link:hover .cover-art,
-.game-page-lane-rejected .game-page-cover-link:focus-visible .cover-art { filter: none; opacity: 1; }
+.game-page-lane-rejected .cover-link:is(:hover, :focus-visible) .cover-art { filter: none; opacity: 1; }
 
 .game-page-picks {
   display: grid;
@@ -214,13 +212,33 @@
 .game-page-pick-cover .cover-art { box-shadow: 4px 4px 0 var(--ink); }
 .game-page-pick h4 { margin: 0; font-size: 1.16rem; line-height: 1.16; }
 .game-page-pick h4 a { text-decoration: none; }
-.game-page-pick h4 a:hover { text-decoration: underline; }
+.game-page-pick-name {
+  text-decoration: underline;
+  text-decoration-color: transparent;
+  text-underline-offset: .16em;
+  transition: text-decoration-color var(--duration-hover) ease;
+}
+.game-page-pick-cover .cover-art { transition: transform var(--duration-hover) var(--ease-out), box-shadow var(--duration-hover) var(--ease-out); }
+@media (hover: hover) and (pointer: fine) {
+  .game-page-pick h4 a:hover .game-page-pick-name { text-decoration-color: currentColor; }
+  .game-page-pick h4 a:hover .cover-art { transform: translate(calc(var(--lift) * 2), calc(var(--lift) * 2)); box-shadow: 6px 6px 0 var(--ink); }
+}
+.game-page-pick h4 a:active .cover-art { transform: translate(var(--sink), var(--sink)); box-shadow: 2px 2px 0 var(--ink); transition-duration: var(--duration-press); }
 .game-page-pick h4 small { color: var(--muted); font-size: .86rem; font-weight: 400; }
 .game-page-pick p { margin-top: 6px; line-height: 1.4; }
 .game-page-pick .game-page-actions { margin-top: 10px; }
-.game-page-want.press-button { color: white; background: var(--ink); }
-.game-page-want.press-button:hover:not(:disabled) { background: var(--gold); color: var(--ink); }
 .game-page-similar-state { padding: 15px var(--game-gutter) 18px; }
+
+/* skeletons: the same grid and sizes as what is coming */
+.game-page-hero-skeleton .skeleton { background: #ffffff8c; }
+.game-page-hero-skeleton .game-page-rating { gap: 10px; }
+.game-page-hero-skeleton .game-page-info .skeleton-heading { font-size: clamp(2.4rem, 4vw, 5.7rem); height: 1.96em !important; }
+.game-page-summary-skeleton { width: min(100%, 78ch); margin-top: 8px; line-height: 1.53; gap: .9em; }
+.game-page-similar-skeleton .game-page-lane-label > .skeleton { margin-top: 2px; }
+.game-page-similar-skeleton .game-page-covers { overflow: hidden; }
+.game-page-similar-skeleton .skeleton-cover-title { margin-top: 7px; }
+.game-page-similar-skeleton .game-page-pick { display: grid; align-content: start; gap: 9px; }
+.game-page-similar-skeleton .skeleton-actions { display: flex; gap: 10px; margin-top: 4px; }
 
 @media (max-width: 950px) {
   .game-page-hero {
@@ -253,7 +271,7 @@
     gap: 4px 10px;
     padding: 10px var(--game-gutter) 1px;
   }
-  .game-page-lane-label > span { margin: 0; font-size: 2.6rem; }
+  .game-page-lane-marker { margin: 0; font-size: 2.6rem; }
   .game-page-more-covers { margin: 0 0 0 auto; }
   .game-page-covers {
     flex-wrap: nowrap;
@@ -270,4 +288,8 @@
   .game-page-pick + .game-page-pick { border-top: 2px dashed var(--line); }
   .game-page-pick .game-page-actions { gap: 6px 8px; }
   .game-page-pick .press-button { padding-inline: 8px; }
+}
+/* two reasons take three lines on a wide screen and about five on a narrow one */
+@media (min-width: 681px) {
+  .game-page-fit-skeleton .skeleton:nth-child(n + 4) { display: none; }
 }
