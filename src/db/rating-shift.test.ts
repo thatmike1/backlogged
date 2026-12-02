@@ -5,9 +5,9 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { DatabaseSync } from "node:sqlite";
 import { test, type TestContext } from "node:test";
-import { getDb } from "./index.js";
+import { getDb, migrateSchema } from "./index.js";
 import { schema } from "./schema.js";
-import { ratingShiftState, undoRatingShift } from "./rating-shift.js";
+import { ratingShiftState, snapshotBeside, undoRatingShift } from "./rating-shift.js";
 
 const ratings = [10, 9.75, 9, 3, 1, null];
 
@@ -175,6 +175,58 @@ test("two overlapping undo runs apply once: the marker is checked again under th
   }), /Nothing to undo: the rating shift is undone/);
   assert.ok(raced);
   assert.deepEqual(rows(first).map(({ user_rating }) => user_rating), [4, 8]);
+});
+
+test("two processes opening an old file at once both start: the column check and ALTER TABLE share one lock", (t) => {
+  const { path } = shiftedCopy(t, [5]);
+  const competitor = new DatabaseSync(path);
+  t.after(() => competitor.close());
+  // the competitor does not wait, so a lock held by the first opener shows up as SQLITE_BUSY instead of a stall
+  competitor.exec("PRAGMA busy_timeout = 0");
+  const db = new DatabaseSync(path);
+  t.after(() => db.close());
+  let blocked: unknown;
+  migrateSchema(db, {
+    checked: () => {
+      try {
+        competitor.exec("ALTER TABLE library ADD COLUMN progress TEXT");
+      } catch (error) {
+        blocked = error;
+      }
+    },
+  });
+  assert.match(String(blocked), /locked|busy/i);
+  assert.ok(db.prepare("SELECT 1 FROM pragma_table_info('library') WHERE name = 'progress'").get());
+  // the competitor, once it gets the lock, sees the column and opens cleanly
+  getDb(path).close();
+});
+
+test("a new database is never seen without its born-on-the-new-scale mark, so a second opener cannot shift it", (t) => {
+  const data = fileURLToPath(new URL("../../data/", import.meta.url));
+  mkdirSync(data, { recursive: true });
+  const scratch = mkdtempSync(join(data, "rating-shift-"));
+  t.after(() => rmSync(scratch, { recursive: true }));
+  const path = join(scratch, "new.db");
+  const db = new DatabaseSync(path);
+  t.after(() => db.close());
+  const other = new DatabaseSync(path);
+  t.after(() => other.close());
+  let seen: unknown = "not checked";
+  // a second opener looks while the first is still making the schema: it must not see a games table yet
+  assert.equal(migrateSchema(db, { checked: () => { seen = other.prepare("SELECT 1 FROM sqlite_schema WHERE name = 'games'").get(); } }), true);
+  assert.equal(seen, undefined);
+  assert.equal(ratingShiftState(other), "born-shifted");
+});
+
+test("two snapshots in the same millisecond get different names", (t) => {
+  const { scratch, path } = shiftedCopy(t, [5]);
+  const db = new DatabaseSync(path);
+  t.after(() => db.close());
+  t.mock.timers.enable({ apis: ["Date"], now: new Date("2026-12-02T10:00:00.000Z") });
+  const one = snapshotBeside(db, path, "rating-shift");
+  const two = snapshotBeside(db, path, "rating-shift");
+  assert.notEqual(one, two);
+  assert.equal(readdirSync(scratch).filter((file) => file.includes(".pre-rating-shift-2026-12-02T10-00-00-000Z")).length, 2);
 });
 
 const runUndo = (path: string) => spawnSync(process.execPath, ["--import", "tsx", fileURLToPath(new URL("../../scripts/undo-rating-shift.ts", import.meta.url)), path], {

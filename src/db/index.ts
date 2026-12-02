@@ -62,28 +62,45 @@ export function getDb(path = process.env.BACKLOGGED_DB ?? DB_PATH): DatabaseSync
   const db = new DatabaseSync(filename);
   try {
     db.exec("PRAGMA busy_timeout = 5000");
-    const hasGames = db.prepare("SELECT 1 FROM sqlite_schema WHERE name = 'games'").get();
-    const hasMetadata = () => db.prepare("SELECT 1 FROM sqlite_schema WHERE name = 'game_metadata'").get();
-    if (hasGames && !hasMetadata() && filename !== ":memory:") {
+    const hasTable = (name: string) => db.prepare("SELECT 1 FROM sqlite_schema WHERE name = ?").get(name) !== undefined;
+    if (hasTable("games") && !hasTable("game_metadata") && filename !== ":memory:") {
       const backup = filename.replace(/\.db$/, "") + `.pre-metadata-${randomUUID()}.db`;
       // sqlite copies committed pages from both the main file and any journal.
       db.prepare("VACUUM INTO ?").run(backup);
       chmodSync(backup, 0o600);
     }
-    if (!hasMetadata()) transaction(db, () => db.exec(schema));
-    db.exec(additions);
-    for (const { table, column, definition } of columnAdditions) {
-      const columns = db.prepare(`SELECT name FROM pragma_table_info('${table}')`).all();
-      if (!columns.some(({ name }) => name === column)) db.exec(`ALTER TABLE ${table} ADD COLUMN ${definition}`);
-    }
+    // every check that decides a schema change is made again under one write lock, so two processes opening the
+    // same file at once cannot both act on what they saw (a second ALTER TABLE fails on a duplicate column)
+    const born = migrateSchema(db);
     // a new database is born on the new rating scale; an existing one moves down a point once (see rating-shift.ts)
-    if (!hasGames || filename === ":memory:") markBornShifted(db);
-    else shiftRatings(db, filename);
+    if (!born) shiftRatings(db, filename === ":memory:" ? null : filename);
     return db;
   } catch (error) {
     db.close();
     throw error;
   }
+}
+
+/**
+ * bring the schema up to date in one write transaction: the first schema on a new file, the added tables, and any
+ * column a database lacks. returns true when this call created the database, which is then marked as born on the
+ * new rating scale in the same transaction, so a second opener can never mistake it for an old one and shift it.
+ * `hooks.checked` runs after the column check and before the ALTER TABLE; tests use it to stage a competing opener.
+ */
+export function migrateSchema(db: DatabaseSync, hooks: { checked?: () => void } = {}): boolean {
+  return transaction(db, () => {
+    const hasTable = (name: string) => db.prepare("SELECT 1 FROM sqlite_schema WHERE name = ?").get(name) !== undefined;
+    const born = !hasTable("games") || db.location() === null;
+    if (!hasTable("game_metadata")) db.exec(schema);
+    db.exec(additions);
+    for (const { table, column, definition } of columnAdditions) {
+      const columns = db.prepare(`SELECT name FROM pragma_table_info('${table}')`).all();
+      hooks.checked?.();
+      if (!columns.some(({ name }) => name === column)) db.exec(`ALTER TABLE ${table} ADD COLUMN ${definition}`);
+    }
+    if (born) markBornShifted(db);
+    return born;
+  });
 }
 
 /**

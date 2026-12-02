@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { chmodSync } from "node:fs";
 import type { DatabaseSync } from "node:sqlite";
 import { RATING_MAX, RATING_MIN } from "../scale.mjs";
@@ -26,9 +27,12 @@ export function markBornShifted(db: DatabaseSync) {
   db.prepare("INSERT OR IGNORE INTO migrations (name, state) VALUES (?, 'born-shifted')").run(RATING_SHIFT);
 }
 
-/** a sibling snapshot `<name>.pre-<label>-<stamp>.db`, mode 600; sqlite copies committed pages from the journal too */
+/**
+ * a sibling snapshot `<name>.pre-<label>-<stamp>-<random>.db`, mode 600; sqlite copies committed pages from the
+ * journal too. the random part keeps two openers in the same millisecond from colliding on one name
+ */
 export function snapshotBeside(db: DatabaseSync, filename: string, label: string) {
-  const path = filename.replace(/\.db$/, "") + `.pre-${label}-${stamp()}.db`;
+  const path = filename.replace(/\.db$/, "") + `.pre-${label}-${stamp()}-${randomUUID().slice(0, 8)}.db`;
   db.prepare("VACUUM INTO ?").run(path);
   chmodSync(path, 0o600);
   return path;
