@@ -158,11 +158,15 @@ export function createComparison(store: DatabaseSync, random: () => number = Mat
     defineAction({
       name: "comparison.undo",
       area: "compare",
-      summary: "Take back the latest comparison vote (or skip) and return its pair so it can be answered again, with `ahead` for that pair.",
+      summary: "Take back the latest comparison vote (or skip) and return its pair so it can be answered again, with `ahead` for that pair. Pass `id`, the vote `comparison.vote` returned, to undo that vote only: when it is no longer the latest (another client voted since, or it is already undone) nothing is deleted and the call fails with 409 `not_latest_vote`.",
       mutates: true,
-      input: z.strictObject({}),
-      run: () => db.transaction(store, () => {
+      input: z.strictObject({ id: z.number().int().positive().optional() }),
+      run: ({ id }) => db.transaction(store, () => {
         const last = history().at(-1);
+        // the check and the delete share one write lock, so another client's vote cannot slip in between
+        if (id !== undefined && last?.id !== id) {
+          throw new ActionError(409, "not_latest_vote", "That answer is no longer the latest one: another client answered since, or it was already taken back. Nothing was undone.");
+        }
         if (!last) return { undone: null, ahead: null, ...progress([], rated().length) };
         store.prepare("DELETE FROM comparisons WHERE id = ?").run(last.id);
         const state = current();
