@@ -1,7 +1,7 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { AnimatePresence, m } from 'motion/react';
-import { isVibeRating, statusLabel, tierFor, tiers, type Entry, type Status } from './api';
+import { isVibeRating, statusLabel, tierFor, tiers, type Entry, type Game, type Status } from './api';
 import { CoverButton } from './cover';
 import { CoverRow } from './cover-row';
 import { useEntries } from './library';
@@ -47,18 +47,37 @@ const laneMotion = {
   exit: { opacity: 0 },
   transition: { duration: duration.enter, ease: ease.out, layout: spring },
 };
-// a cover leaving its lane shrinks away while the rest close the gap; one arriving grows in
-const coverMotion = {
-  initial: { opacity: 0, scale: 0.7 },
-  animate: { opacity: 1, scale: 1 },
-  exit: { opacity: 0, scale: 0.7 },
-  transition: { ...spring, opacity: { duration: duration.enter, ease: ease.out } },
+// a cover leaving its lane shrinks away while the rest close the gap; one arriving grows in.
+// when many covers change at once (search, a filter) they swap without motion and only the lanes fade,
+// which keeps typing in the search box light on a big shelf
+const coverVariants = {
+  hidden: (bulk: boolean) => bulk ? { opacity: 0, scale: 1, transition: { duration: 0 } } : { opacity: 0, scale: 0.7 },
+  shown: { opacity: 1, scale: 1 },
 };
+const coverTransition = { ...spring, opacity: { duration: duration.enter, ease: ease.out } };
+/** more covers than this changing in one go is a bulk change */
+const bulkChange = 6;
 
 export function Shelf() {
   useTitle('Shelf');
   const entries = useEntries();
   const { open } = useRatingPanel();
+  // a save that moves the cover to another lane takes focus along, so the keyboard keeps its place
+  const opened = useRef<number>();
+  const rate = (game: Game, anchor: HTMLElement) => {
+    opened.current = game.igdbId;
+    open(game, anchor);
+  };
+  useEffect(() => {
+    const id = opened.current;
+    if (id === undefined) return;
+    const frame = requestAnimationFrame(() => {
+      const active = document.activeElement;
+      if (active && active !== document.body && !active.closest('[inert]')) return;
+      document.querySelector<HTMLElement>(`li[data-game="${id}"]:not([inert]) .cover`)?.focus({ preventScroll: true });
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [entries]);
   const [params, setParams] = useSearchParams();
   const selected = params.get('status');
   const filter: Filter = selected === 'waiting' ? selected : shelves.find(status => status === selected) ?? 'all';
@@ -84,6 +103,14 @@ export function Shelf() {
     || (filter === 'waiting' && (entry.status === 'backlog' || entry.status === 'wishlist')))
     && (!vibe || isVibeRating(entry))
     && entry.game.name.toLocaleLowerCase().includes(phrase));
+  const shownIds = matches.map(entry => entry.game.igdbId).join(',');
+  const lastIds = useRef(shownIds);
+  const changed = symmetricDifference(lastIds.current, shownIds);
+  useEffect(() => { lastIds.current = shownIds; }, [shownIds]);
+  const bulk = changed > bulkChange;
+  const coverMotion = bulk
+    ? { layout: false as const, custom: true, variants: coverVariants, initial: false as const, animate: 'shown', exit: 'hidden' }
+    : { layout: 'position' as const, custom: false, variants: coverVariants, initial: 'hidden', animate: 'shown', exit: 'hidden', transition: coverTransition };
   const lanes = shelfLanes([...matches].sort((a, b) =>
     (b.userRating ?? 0) - (a.userRating ?? 0) || a.game.name.localeCompare(b.game.name),
   ));
@@ -124,9 +151,9 @@ export function Shelf() {
                 {lane.games.length > 4 && <button className="lane-toggle" type="button" aria-expanded={isExpanded} aria-controls={`games-${lane.key}`} onClick={() => { setExpanded(isExpanded ? undefined : lane.key); setGridLimit(gridPageSize); }}>{isExpanded ? 'Single row' : 'Show grid'}</button>}
               </div>
               <CoverRow className={`shelf-covers ${isExpanded ? 'shelf-covers-grid' : ''}`} wrap={isExpanded} id={`games-${lane.key}`} restoreId={`shelf-${lane.key}`}>
-                <AnimatePresence initial={false} mode="popLayout">
-                  {shown.map(entry => <LeavingItem key={entry.game.igdbId} layout="position" {...coverMotion}><CoverButton entry={entry} onRate={open} /></LeavingItem>)}
-                  {isExpanded && lane.games.length > gridLimit && <LeavingItem key="more" layout="position" className="shelf-grid-more" {...coverMotion}>
+                <AnimatePresence initial={false} mode="popLayout" custom={bulk}>
+                  {shown.map(entry => <LeavingItem key={entry.game.igdbId} data-game={entry.game.igdbId} {...coverMotion}><CoverButton entry={entry} onRate={rate} /></LeavingItem>)}
+                  {isExpanded && lane.games.length > gridLimit && <LeavingItem key="more" className="shelf-grid-more" {...coverMotion}>
                     <button type="button" className="press-button" onClick={() => setGridLimit(limit => limit + gridPageSize)}>Show {Math.min(gridPageSize, lane.games.length - gridLimit)} more</button>
                   </LeavingItem>}
                 </AnimatePresence>
@@ -137,4 +164,15 @@ export function Shelf() {
       </AnimatePresence>
     </main>
   );
+}
+
+/** how many ids are in one comma list and not the other */
+function symmetricDifference(before: string, after: string) {
+  if (before === after) return 0;
+  const a = new Set(before.split(','));
+  const b = new Set(after.split(','));
+  let count = 0;
+  for (const id of a) if (!b.has(id)) count += 1;
+  for (const id of b) if (!a.has(id)) count += 1;
+  return count;
 }
