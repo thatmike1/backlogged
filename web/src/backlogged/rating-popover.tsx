@@ -126,11 +126,13 @@ export function RatingPopover({ anchor, focus = 'rating', onClose, onSave, ...pa
   }
 
   const closing = useRef<CloseReason>('save');
-  async function save(changes: RatingChanges) {
+  async function save(changes: RatingChanges, opened: RatingEntry | null) {
+    // a popover already cancelled (and still leaving) never saves what he cancelled
+    if (closed.current) return false;
     const reason = closing.current;
     closing.current = 'save';
     close(reason);
-    return onSave(changes);
+    return onSave(changes, opened);
   }
 
   const where = side(placement);
@@ -212,13 +214,18 @@ interface Target {
   game: Game;
   anchor: HTMLElement | null;
   options: RatingPanelOptions;
+  /** reopened after a refused save: the shelf may not have the newer entry yet */
+  stale?: boolean;
 }
 
 export interface RatingPanelHostProps {
   /** the shelf, to find the open game's entry */
   entries: readonly (RatingEntry & { game: { igdbId: number } })[];
-  /** writes the fields for a game; resolves true when it saved (useLibrary's `change` fits) */
-  change: (game: Game, fields: RatingChanges) => Promise<boolean>;
+  /**
+   * writes the fields for a game; resolves true when it saved (useLibrary's `change` fits). `opened` is the entry the
+   * panel opened with (null when the game was not on the shelf), the guard against a change made elsewhere meanwhile
+   */
+  change: (game: Game, fields: RatingChanges, opened: RatingEntry | null) => Promise<boolean>;
   children?: ReactNode;
 }
 
@@ -247,14 +254,15 @@ export function RatingPanelHost({ entries, change, children }: RatingPanelHostPr
     close: () => setTarget(undefined),
   }), [setTarget]);
 
-  async function save(opened: Target, fields: RatingChanges) {
-    const saved = await changeRef.current(opened.game, fields).catch(() => false);
+  async function save(opened: Target, fields: RatingChanges, base: RatingEntry | null) {
+    const saved = await changeRef.current(opened.game, fields, base).catch(() => false);
     if (!saved && !current.current) {
       setTarget({
         key: ++counter.current,
         game: opened.game,
         anchor: opened.anchor?.isConnected ? opened.anchor : null,
         options: { ...opened.options, initial: { ...opened.options.initial, ...fields } },
+        stale: true,
       });
     }
     return saved;
@@ -270,11 +278,12 @@ export function RatingPanelHost({ entries, change, children }: RatingPanelHostPr
             key={target.key}
             game={target.game}
             entry={entry}
+            stale={target.stale}
             anchor={target.anchor}
             initial={target.options.initial}
             focus={target.options.focus}
             extras={target.options.extras}
-            onSave={fields => save(target, fields)}
+            onSave={(fields, base) => save(target, fields, base)}
             onClose={() => {
               if (current.current?.key === target.key) setTarget(undefined);
             }}

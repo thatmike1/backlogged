@@ -4,6 +4,7 @@
 import { keepPreviousData, queryOptions, type QueryClient } from '@tanstack/react-query';
 import type { TastePick, TasteReason } from '../../../taste/index.mjs';
 import { action, type Entry, type Game } from './api';
+import { settled } from './compare-outbox';
 import { laterIds } from './later';
 
 const second = 1000;
@@ -71,7 +72,7 @@ export interface Pair { left: Card; right: Card }
 export type Ahead = Record<Outcome, Pair | null>;
 export interface CompareProgress { votes: number; skips: number; ratedGames: number }
 export interface CompareNext extends CompareProgress { pair: Pair | null; ahead?: Ahead | null; message: string | null }
-export interface CompareUndo extends CompareProgress { undone: { outcome: Outcome; pair: Pair | null } | null; ahead?: Ahead | null }
+export interface CompareUndo extends CompareProgress { undone: { id: number; outcome: Outcome; pair: Pair | null } | null; ahead?: Ahead | null }
 export interface Standing {
   rank: number;
   igdbId: number;
@@ -168,7 +169,11 @@ export const unratedQuery = (excludeIds: readonly number[]) => queryOptions({
 
 export const compareNextQuery = (avoid?: readonly [number, number]) => queryOptions({
   queryKey: keys.compareNext(avoid),
-  queryFn: ({ signal }) => action<CompareNext>('comparison.next', avoid ? { avoid } : {}, signal),
+  // answers from a visit that just ended go out first, so the pair and the counts include them
+  queryFn: async ({ signal }) => {
+    await settled();
+    return action<CompareNext>('comparison.next', avoid ? { avoid } : {}, signal);
+  },
   staleTime: minute,
   retry: false,
 });

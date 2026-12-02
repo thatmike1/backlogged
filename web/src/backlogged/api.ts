@@ -42,6 +42,20 @@ export interface Entry extends LibrarySnapshot {
   game: Game;
 }
 
+/** a refused or failed action call, with the server's status and error code when it sent one */
+export class ActionFailure extends Error {
+  constructor(message: string, readonly status: number, readonly code: string | undefined) {
+    super(message);
+    this.name = 'ActionFailure';
+  }
+}
+
+/** the server's error code for a failed action call, such as `library_changed` */
+export const failureCode = (error: unknown) => error instanceof ActionFailure ? error.code : undefined;
+
+/** the fields a rating panel shows from a shelf entry, and the entry's id when it has one */
+export type EntryFields = Pick<Entry, 'status' | 'userRating' | 'notes' | 'hoursPlayed' | 'progress'> & { id?: number };
+
 export async function action<Result>(name: string, input: object = {}, signal?: AbortSignal): Promise<Result> {
   const response = await fetch(`/api/actions/${name}`, {
     method: 'POST',
@@ -51,7 +65,7 @@ export async function action<Result>(name: string, input: object = {}, signal?: 
   });
   const data = await response.json().catch(() => null);
   if (!response.ok || !data || !('result' in data)) {
-    throw new Error(data?.error?.message ?? 'Backlogged could not reach its local server.');
+    throw new ActionFailure(data?.error?.message ?? 'Backlogged could not reach its local server.', response.status, data?.error?.code);
   }
   return data.result;
 }

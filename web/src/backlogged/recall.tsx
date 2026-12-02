@@ -7,7 +7,7 @@ import { action, errorMessage, releaseYear, statusAction, statusLabel, tierFor, 
 import { useLibrary } from './library';
 import { firstRecallRequest, recallBatchQuery, type BatchRequest, type RecallGame, type Selection } from './queries';
 import { Deck, type DeckCard, type DeckState, type LogLine, type QuickAnswer } from './recall-deck';
-import type { RatingChanges } from './rating-panel';
+import type { RatingChanges, RatingEntry } from './rating-panel';
 import { notify } from './toast';
 import { UnratedDeck } from './unrated';
 import { useTitle } from './use-title';
@@ -136,7 +136,7 @@ function DiscoverDeck() {
       .catch(error => notify.error(`Couldn’t close the suggestion for ${game.name}. ${errorMessage(error)}`));
   }
 
-  async function save(card: DeckCard, changes: RatingChanges) {
+  async function save(card: DeckCard, changes: RatingChanges, opened: RatingEntry | null) {
     const game = card.game as RecallGame;
     const id = game.igdbId;
     if (pending.has(id) || saving.current.has(id)) return false;
@@ -144,7 +144,7 @@ function DiscoverDeck() {
     seenGames.add(id);
     answered(id);
     try {
-      const saved = await change(game, changes);
+      const saved = await change(game, changes, opened);
       if (saved) respond(game, responseFor(changes.status));
       return saved;
     } finally {

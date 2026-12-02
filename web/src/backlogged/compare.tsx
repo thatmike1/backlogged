@@ -72,9 +72,12 @@ function useDeck() {
   }, [deck, first.data]);
 
   useEffect(() => () => {
-    // leave the pair he was looking at in the cache, so coming back shows it at once; otherwise refetch
-    const resume = deck.resumePoint();
-    if (resume) client.setQueryData(compareNextQuery().queryKey, resume);
+    // answers still on their way keep going out after the page closes; the next visit drops any cached pair
+    // and asks the server once they are in, so it shows the server's word. with nothing pending, leave the pair
+    // he was looking at in the cache, so coming back shows it at once; otherwise refetch
+    const resume = deck.hasUnsent() ? null : deck.resumePoint();
+    if (deck.hasUnsent()) client.removeQueries({ queryKey: compareNextQuery().queryKey });
+    else if (resume) client.setQueryData(compareNextQuery().queryKey, resume);
     else void client.invalidateQueries({ queryKey: compareNextQuery().queryKey });
     deck.dispose();
   }, [client, deck]);

@@ -1,14 +1,14 @@
 // Recall's one deck. Both queues (games not on the shelf, shelf games without a score) feed it
 // cards and quick answers; the deck draws the card stack, the inline rating panel, the progress
 // bar, the log and the tier preview, and handles the keys.
-import { memo, useEffect, useRef, type ReactNode } from 'react';
+import { memo, useEffect, useRef, useState, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import { AnimatePresence, m } from 'motion/react';
 import { tierFor, tiers, type Entry, type Game } from './api';
 import { Cover, CoverArt } from './cover';
 import { ignoreShortcut } from './keys';
 import { duration, ease, spring } from './motion';
-import { RatingPanel, type RatingChanges, type RatingPanelApi, type RatingPanelHandle } from './rating-panel';
+import { RatingPanel, type RatingChanges, type RatingEntry, type RatingPanelApi, type RatingPanelHandle } from './rating-panel';
 import { LeavingItem, LeavingSection } from './leaving-item';
 import { useRatingPanel } from './rating-popover';
 import { Skeleton, SkeletonText } from './skeleton';
@@ -61,8 +61,8 @@ export interface DeckProps {
   /** shown in the card's place once every card is answered */
   finished: ReactNode;
   answers: (card: DeckCard) => QuickAnswer[];
-  /** save the panel's fields for a card; resolves to whether it saved, and the card leaves when it did */
-  save: (card: DeckCard, changes: RatingChanges) => Promise<boolean>;
+  /** save the panel's fields for a card, made against `opened`; resolves to whether it saved, and the card leaves when it did */
+  save: (card: DeckCard, changes: RatingChanges, opened: RatingEntry | null) => Promise<boolean>;
   /** a rating on this card means he played it (a backlog game in the unrated queue) */
   ratingMeansPlayed?: (card: DeckCard) => boolean;
   log: LogLine[];
@@ -90,6 +90,8 @@ export function Deck(props: DeckProps) {
   const { queue, intro, controls, state, cards, progress, note, finished, answers, save, ratingMeansPlayed, log, entries, landed } = props;
   const active = state.kind === 'ready' ? cards[0] : undefined;
   const panel = useRef<RatingPanelHandle>(null);
+  // bumped by Esc: the panel starts over, so nothing he cancelled is left in it for a later Save
+  const [cleared, setCleared] = useState(0);
   const quick = active ? answers(active) : [];
 
   // the quick answers and Enter work from anywhere on the page; digits and `.` are the panel's own
@@ -117,10 +119,10 @@ export function Deck(props: DeckProps) {
     return () => window.removeEventListener('keydown', onKey);
   }, [active]);
 
-  async function saveCard(card: DeckCard, changes: RatingChanges) {
+  async function saveCard(card: DeckCard, changes: RatingChanges, opened: RatingEntry | null) {
     const id = card.game.igdbId;
     drafts.delete(id);
-    const saved = await save(card, changes);
+    const saved = await save(card, changes, opened);
     if (!saved) drafts.set(id, changes);
     return saved;
   }
@@ -170,8 +172,8 @@ export function Deck(props: DeckProps) {
                 </div>
               </article>
               <RatingPanel
-                // keyed by game: the next card opens a fresh draft
-                key={active.game.igdbId}
+                // keyed by game: the next card opens a fresh draft, and so does Esc
+                key={`${active.game.igdbId}-${cleared}`}
                 ref={panel}
                 className="recall-panel"
                 game={active.game}
@@ -179,9 +181,12 @@ export function Deck(props: DeckProps) {
                 initial={drafts.get(active.game.igdbId)}
                 shortcuts="page"
                 ratingMeansPlayed={ratingMeansPlayed?.(active) ?? false}
-                onSave={changes => saveCard(active, changes)}
-                // Esc wipes the draft
-                onCancel={() => drafts.delete(active.game.igdbId)}
+                onSave={(changes, opened) => saveCard(active, changes, opened)}
+                // Esc wipes the draft: the saved one and the one in the panel
+                onCancel={() => {
+                  drafts.delete(active.game.igdbId);
+                  setCleared(count => count + 1);
+                }}
                 extras={api => <div className="recall-answers" role="group" aria-label="Quick answers">
                   {quick.map(answer => (
                     <button key={answer.key} type="button" className="press-button" data-quick-answer={answer.key}

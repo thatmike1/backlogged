@@ -550,3 +550,28 @@ test("a vote keeps the pair the page already shows, and undo hands back the ahea
   assert.notDeepEqual(pairIds(vibe.pair), [41, 46]);
   assert.ok(vibe.ahead);
 });
+
+test("undo with a vote id takes back that vote only, and refuses when another vote came after it", async () => {
+  const { store, run } = setup(compareShelf);
+  const count = () => Number(store.prepare("SELECT count(*) AS n FROM comparisons").get()?.n);
+  const shown = await run("comparison.next");
+  const pair = pairIds(shown.pair)!;
+  const mine = await run("comparison.vote", { left: pair[0], right: pair[1], outcome: "left" });
+  // another tab answers the next pair before this page's undo lands
+  const other = pairIds(mine.pair)!;
+  const theirs = await run("comparison.vote", { left: other[0], right: other[1], outcome: "right" });
+  await assert.rejects(run("comparison.undo", { id: mine.id }), (error: { status?: number; code?: string }) =>
+    error.status === 409 && error.code === "not_latest_vote");
+  assert.equal(count(), 2);
+  assert.deepEqual(store.prepare("SELECT id FROM comparisons ORDER BY id").all().map(({ id }) => id), [mine.id, theirs.id]);
+
+  // the latest vote by id goes, and the same id a second time is refused rather than taking the one before it
+  const undone = await run("comparison.undo", { id: theirs.id });
+  assert.equal(undone.undone.id, theirs.id);
+  await assert.rejects(run("comparison.undo", { id: theirs.id }), /no longer the latest/);
+  assert.equal(count(), 1);
+  // with no id, undo keeps taking the latest vote, as the connector calls it
+  assert.equal((await run("comparison.undo")).undone.id, mine.id);
+  await assert.rejects(run("comparison.undo", { id: mine.id }), /no longer the latest/);
+  assert.equal((await run("comparison.undo")).undone, null);
+});

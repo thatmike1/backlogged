@@ -6,7 +6,7 @@ import {
   hasPlayed, isVibeRating, progressHint, progressLabel, progressSteps, statusForProgress, statusHint, statusLabel, statuses, tierFor,
   type Progress, type Status,
 } from '../../../src/scale.mjs';
-import { releaseYear, type Entry, type Game, type LibraryFields } from './api';
+import { releaseYear, type EntryFields, type Game, type LibraryFields } from './api';
 import { GameLink } from './game-link';
 import { RatingSlider, formatRating, toggleHalf } from './rating-slider';
 import './rating-panel.css';
@@ -16,7 +16,7 @@ export type RatingFields = LibraryFields;
 export type RatingChanges = Partial<RatingFields>;
 
 /** what the panel reads from a shelf entry */
-export type RatingEntry = Pick<Entry, 'status' | 'userRating' | 'notes' | 'hoursPlayed' | 'progress'>;
+export type RatingEntry = EntryFields;
 
 export type RatingFocus = 'rating' | 'notes';
 
@@ -24,7 +24,7 @@ export type RatingFocus = 'rating' | 'notes';
 export interface RatingPanelApi {
   /** the draft as it would save now (status filled in for a game not on the shelf yet) */
   draft: RatingFields;
-  /** the fields that differ from the shelf entry */
+  /** the fields he changed from the shelf entry as it was when the panel opened */
   changes: RatingChanges;
   busy: boolean;
   /** save the draft's changes merged with `extra`, in one call; extra wins on the same field */
@@ -40,8 +40,14 @@ export interface RatingPanelHandle {
 
 export interface RatingPanelProps {
   game: Game;
-  /** the game's shelf entry, when it is on the shelf */
+  /**
+   * the game's shelf entry, when it is on the shelf. the panel keeps the entry it opened with as its base: a save
+   * sends only the fields he changed from that base, and the base's values are the write guard, so a change made
+   * elsewhere meanwhile is never overwritten by a field he did not touch, and one he did touch is refused
+   */
   entry?: RatingEntry;
+  /** the entry may be behind the server (a panel reopened after a refused save): the next entry that arrives becomes the base */
+  stale?: boolean;
   /** starting values over the entry, as if he had already picked them (Discover's "Played it" passes status `played`) */
   initial?: RatingChanges;
   /** which field takes focus on mount; leave unset to focus nothing */
@@ -51,7 +57,8 @@ export interface RatingPanelProps {
    * `page`: they also work from anywhere on the page outside a text field (Recall's deck).
    */
   shortcuts?: 'focus' | 'page';
-  onSave: (changes: RatingChanges) => Promise<boolean>;
+  /** `opened` is the base the changes were made against: the entry when the panel opened, or null when the game was not on the shelf */
+  onSave: (changes: RatingChanges, opened: RatingEntry | null) => Promise<boolean>;
   /** Esc, Cancel, or Enter with nothing changed */
   onCancel: () => void;
   /** more actions under the fields, such as Recall's quick answers */
@@ -81,6 +88,22 @@ function startDraft(entry: RatingEntry | undefined, initial: RatingChanges = {})
     notes: notes ?? '',
     hours: hours?.toString() ?? '',
     progress: progress ?? null,
+  };
+}
+
+/**
+ * after a refused save, move the draft onto a newer entry: a field he left as the old base had it takes the new
+ * value, a field he changed keeps his value
+ */
+function carryOver(draft: Draft, before: RatingEntry | undefined, after: RatingEntry | undefined): Draft {
+  const was = startDraft(before);
+  const now = startDraft(after);
+  return {
+    status: draft.status === null || draft.status === was.status ? null : draft.status,
+    userRating: draft.userRating === was.userRating ? now.userRating : draft.userRating,
+    notes: draft.notes === was.notes ? now.notes : draft.notes,
+    hours: draft.hours === was.hours ? now.hours : draft.hours,
+    progress: draft.progress === was.progress ? now.progress : draft.progress,
   };
 }
 
@@ -129,7 +152,7 @@ const typingTarget = (target: EventTarget | null) =>
   target instanceof HTMLElement && (target.isContentEditable || !!target.closest('input, textarea, select'));
 
 export const RatingPanel = forwardRef<RatingPanelHandle, RatingPanelProps>(function RatingPanel(
-  { game, entry, initial, autoFocus, shortcuts = 'focus', onSave, onCancel, extras, ratingMeansPlayed = false, className },
+  { game, entry: latest, stale = false, initial, autoFocus, shortcuts = 'focus', onSave, onCancel, extras, ratingMeansPlayed = false, className },
   ref,
 ) {
   const id = useId();
@@ -137,12 +160,23 @@ export const RatingPanel = forwardRef<RatingPanelHandle, RatingPanelProps>(funct
   const slider = useRef<HTMLDivElement>(null);
   const notesField = useRef<HTMLTextAreaElement>(null);
   const hoursField = useRef<HTMLInputElement>(null);
-  const [draft, setDraft] = useState(() => startDraft(entry, initial));
+  // the entry as it was when the panel opened: what he edits against, and the guard a save sends
+  const [entry, setEntry] = useState(latest);
+  const [behind, setBehind] = useState(stale);
+  const [draft, setDraft] = useState(() => startDraft(latest, initial));
   const [statusByHand, setStatusByHand] = useState(false);
   const [busy, setBusy] = useState(false);
   const [hint, setHint] = useState<{ group: 'status' | 'progress'; text: string }>();
   const mounted = useRef(true);
   useEffect(() => () => { mounted.current = false; }, []);
+
+  // after a refused save the base is behind the server: the next entry the shelf brings in becomes the base
+  useEffect(() => {
+    if (!behind || latest === entry) return;
+    setDraft(current => carryOver(current, entry, latest));
+    setEntry(latest);
+    setBehind(false);
+  }, [behind, latest, entry]);
 
   const result = diff(draft, entry);
   const changes = result?.changes ?? {};
@@ -202,8 +236,12 @@ export const RatingPanel = forwardRef<RatingPanelHandle, RatingPanelProps>(funct
       return true;
     }
     setBusy(true);
-    const saved = await onSave(all).catch(() => false);
-    if (mounted.current) setBusy(false);
+    const saved = await onSave(all, entry ?? null).catch(() => false);
+    if (mounted.current) {
+      setBusy(false);
+      // his draft stays; once the shelf has the newer entry, a second Save is made against it
+      if (!saved) setBehind(true);
+    }
     return saved;
   }
 
