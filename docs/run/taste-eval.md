@@ -68,3 +68,5 @@ The oneset CLI backfilled all 189 games on the ignored working copy. The metadat
 | Live blend | **0.776** / 0.695 | 0.776 / 0.742 | 0.810 / 0.960 |
 
 Scores are mean fold AUC / NDCG@10. The primary comparison still has more than eight times as many negatives as the played-only comparison. As in the seed run, the default keeps the public-quality prior because the played-only signal is useful for ranking candidates of similar taste fit.
+
+The [franchise-held-out run](taste-robustness.md) holds connected groups together. The [offline ridge probe](taste-experiments.md) measured whether a second learner improved that harder split. It did not improve the primary endpoint, so the production nearest-neighbor blend remains in use.
