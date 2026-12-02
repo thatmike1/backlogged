@@ -5,7 +5,7 @@ import * as db from "../db/index.js";
 import { emptyMetadata, type GameData, type GameStatus } from "../types/index.js";
 import { createDiscovery } from "../../discovery/actions.js";
 import { createComparison } from "./actions.js";
-import { calibrated, fit, nextPair, standings, type Vote } from "./model.js";
+import { calibrated, fit, LEVEL, nextPair, probe, standings, type Outcome, type Rated, type Vote } from "./model.js";
 
 function game(igdbId: number, name: string): GameData {
   return {
@@ -43,11 +43,15 @@ test("with no votes every game sits exactly at its rating", () => {
 });
 
 test("a few consistent votes move an 8.5 above a 9", () => {
-  const three = [win(1, 2), win(1, 2), win(1, 2)];
-  assert.ok(strength(three, 1) > strength(three, 2));
+  const votes = (count: number) => Array.from({ length: count }, () => win(1, 2));
+  const round = (value: number) => Math.round(value * 100) / 100;
+  // one narrows the gap, two bring them exactly level, three flip them
+  assert.deepEqual([round(strength(votes(1), 1)), round(strength(votes(1), 2))], [8.63, 8.87]);
+  assert.ok(Math.abs(strength(votes(2), 1) - strength(votes(2), 2)) < 1e-9);
+  assert.ok(strength(votes(3), 1) > strength(votes(3), 2));
   // it does not jump past the 9s it never met, nor past the 10
-  assert.ok(strength(three, 1) < strength(three, 3));
-  assert.ok(strength(three, 1) < strength(three, 6));
+  assert.ok(strength(votes(3), 1) < strength(votes(3), 3));
+  assert.ok(strength(votes(3), 1) < strength(votes(3), 6));
 });
 
 test("one stray vote moves games closer but does not flip the list", () => {
@@ -59,30 +63,144 @@ test("one stray vote moves games closer but does not flip the list", () => {
   assert.ok(strength([win(5, 2)], 5) > 7 && strength([win(5, 2)], 2) < 9);
 });
 
+test("the stray-vote guarantee holds down to half a point and no further", () => {
+  // one vote moves each game BETA * TAU^2 / 2 = 0.125 toward the other, so a gap of 0.25 ends exactly level
+  const close = [{ id: 1, rating: 9.75 }, { id: 2, rating: 10 }];
+  const level = fit(close, [win(1, 2)]).mean;
+  assert.ok(Math.abs(level[0]! - level[1]!) < 1e-9);
+  const apart = [{ id: 1, rating: 9.5 }, { id: 2, rating: 10 }];
+  const kept = fit(apart, [win(1, 2)]).mean;
+  assert.ok(kept[1]! - kept[0]! > 0.2);
+});
+
 test("about equal pulls two games together without ordering them", () => {
   const tie: Vote = { left: 1, right: 2, outcome: "equal" };
   assert.ok(strength([tie], 1) > 8.5 && strength([tie], 2) < 9);
   assert.ok(strength([tie], 1) < strength([tie], 2));
+  // games half a point apart are already "about equal", so one such answer moves them only a little
+  assert.ok(strength([tie], 2) - strength([tie], 1) > 0.4);
   // swapping sides of a tie changes nothing
   assert.equal(strength([tie], 1), strength([{ left: 2, right: 1, outcome: "equal" }], 1));
 });
 
-test("the calibrated score stays on 1-10 and the worst game keeps its own rating", () => {
+test("the calibrated score stays on 1-10 and the lowest game stays anchored near its rating", () => {
   const losses = [win(5, 7), win(1, 7), win(2, 7)];
   const worst = strength(losses, 7);
-  assert.ok(worst < 4 && worst > 3, `worst game sits near its 4, got ${worst}`);
+  assert.ok(worst < 4 && worst > 3, `lowest game sits near its 4, got ${worst}`);
   assert.equal(calibrated(12.3), 10);
   assert.equal(calibrated(0.2), 1);
   assert.equal(calibrated(8.64), 8.6);
 });
 
-test("the next pair is the one most likely in the wrong order, never a skipped or just-asked pair", () => {
-  const key = (pair: [number, number] | null) => pair && [...pair].sort().join(":");
-  const games = [{ id: 1, rating: 9 }, { id: 2, rating: 8.5 }, { id: 3, rating: 5 }];
+test("the fit lands on the mode even under many lopsided votes", () => {
+  const pair = [{ id: 1, rating: 3 }, { id: 2, rating: 10 }];
+  let previous = 3;
+  for (const count of [1, 10, 40, 41, 60, 200]) {
+    const votes = Array.from({ length: count }, () => win(1, 2));
+    const { mean } = fit(pair, votes);
+    const { gradient } = probe(pair, votes, mean);
+    assert.ok(Math.max(...gradient.map(Math.abs)) < 1e-6, `stationary after ${count} votes`);
+    // more wins never pull the 3 back down
+    assert.ok(mean[0]! > previous, `${count} wins move the 3 up`);
+    previous = mean[0]!;
+  }
+  const library = [{ id: 1, rating: 1 }, ...Array.from({ length: 24 }, (_, i) => ({ id: i + 2, rating: 10 }))];
+  const votes = library.slice(1).flatMap(({ id }) => Array.from({ length: 5 }, () => win(1, id)));
+  const { mean } = fit(library, votes);
+  assert.ok(Math.max(...probe(library, votes, mean).gradient.map(Math.abs)) < 1e-6);
+});
+
+test("the covariance is the inverse of the negative Hessian at the mode", () => {
+  const votes: Vote[] = [win(1, 2), win(1, 2), { left: 2, right: 5, outcome: "equal" }, win(7, 6), win(3, 1)];
+  const games: Rated[] = shelf;
+  const { mean, covariance } = fit(games, votes);
+  const n = games.length;
+  const step = 1e-5;
+  // negative Hessian by central differences of the gradient, times the covariance, should be the identity
+  const hessian = Array.from({ length: n }, (_, column) => {
+    const up = Float64Array.from(mean);
+    const down = Float64Array.from(mean);
+    up[column]! += step;
+    down[column]! -= step;
+    const high = probe(games, votes, up).gradient;
+    const low = probe(games, votes, down).gradient;
+    return Array.from({ length: n }, (_, row) => -(high[row]! - low[row]!) / (2 * step));
+  });
+  for (let row = 0; row < n; row += 1) {
+    for (let column = 0; column < n; column += 1) {
+      let product = 0;
+      for (let k = 0; k < n; k += 1) product += hessian[k]![row]! * covariance[k * n + column]!;
+      assert.ok(Math.abs(product - (row === column ? 1 : 0)) < 1e-5, `entry ${row},${column}: ${product}`);
+    }
+  }
+});
+
+const key = (pair: [number, number] | null) => pair && [...pair].sort((a, b) => a - b).join(":");
+type Asked = { left: number; right: number; outcome: Outcome | "skip" };
+
+test("the next pair is the one most likely in the wrong order, never a skipped pair, the just-asked one last", () => {
+  const games = [{ id: 1, rating: 9 }, { id: 2, rating: 8.5 }, { id: 3, rating: 8 }];
   const model = fit(games, []);
   assert.equal(key(nextPair(model, [], () => 0.25)), "1:2");
   assert.equal(key(nextPair(model, [{ left: 2, right: 1, outcome: "skip" }], () => 0.25)), "2:3");
   assert.equal(key(nextPair(model, [], () => 0.25, [2, 1])), "2:3");
+  // games far apart are not worth asking about
+  assert.equal(nextPair(fit([{ id: 1, rating: 9 }, { id: 2, rating: 4 }], []), [], () => 0.25), null);
+  // with only one pair, the just-asked pair comes back rather than nothing
+  const two = [{ id: 1, rating: 8.5 }, { id: 2, rating: 9 }];
+  const history: Asked[] = [{ left: 1, right: 2, outcome: "left" }];
+  assert.equal(key(nextPair(fit(two, [win(1, 2)]), history, () => 0.25, [1, 2])), "1:2");
+});
+
+/** a simulated Mike: answers from true values, decisively when they differ by at least `margin`, else "equal" */
+function session(games: Rated[], truth: Map<number, number>, questions: number, margin = 0.2) {
+  const history: Asked[] = [];
+  let avoid: [number, number] | undefined;
+  for (let asked = 0; asked < questions; asked += 1) {
+    const decided = history.flatMap(({ left, right, outcome }) => outcome === "skip" ? [] : [{ left, right, outcome }]);
+    const pair = nextPair(fit(games, decided), history, () => 0.5, avoid);
+    if (!pair) break;
+    const [left, right] = pair;
+    const gap = truth.get(left)! - truth.get(right)!;
+    history.push({ left, right, outcome: Math.abs(gap) < margin ? "equal" : gap > 0 ? "left" : "right" });
+    avoid = pair;
+  }
+  return history as Vote[];
+}
+
+test("on a shelf full of tied ratings, a game rated too low is caught early", () => {
+  // his shelf has hundreds of same-rated pairs; every other question goes to pairs rated apart
+  const games: Rated[] = [
+    ...Array.from({ length: 12 }, (_, i) => ({ id: 100 + i, rating: 10 })),
+    ...Array.from({ length: 10 }, (_, i) => ({ id: 200 + i, rating: 9 })),
+    { id: 300, rating: 8.5 },
+    ...Array.from({ length: 6 }, (_, i) => ({ id: 400 + i, rating: 8.5 })),
+    ...Array.from({ length: 10 }, (_, i) => ({ id: 500 + i, rating: 8 })),
+  ];
+  const truth = new Map(games.map(({ id, rating }) => [id, id === 300 ? 9.5 : rating]));
+  const votes = session(games, truth, 60);
+  const ranked = standings(games, votes);
+  const place = ranked.findIndex(({ id }) => id === 300);
+  const firstNine = ranked.findIndex(({ rating }) => rating === 9);
+  assert.ok(place < firstNine, `the underrated 8.5 sits above the 9s after 60 questions (place ${place}, first 9 at ${firstNine})`);
+});
+
+test("a pair answered about equal is not asked again while it stays level, so a small pool runs out", () => {
+  const games: Rated[] = [{ id: 1, rating: 10 }, { id: 2, rating: 10 }, { id: 3, rating: 10 }];
+  const votes = session(games, new Map(games.map(({ id }) => [id, 10])), 50);
+  assert.equal(votes.length, 3);
+  assert.ok(votes.every(({ outcome }) => outcome === "equal"));
+});
+
+test("an upset that the fit still disagrees with comes back as a rematch before fresh ties", () => {
+  const games: Rated[] = [
+    { id: 1, rating: 8.5 }, { id: 2, rating: 9 },
+    ...Array.from({ length: 8 }, (_, i) => ({ id: 10 + i, rating: 7 })),
+  ];
+  const upset: Asked[] = [{ left: 1, right: 2, outcome: "left" }];
+  const model = fit(games, [win(1, 2)]);
+  // the next turn is a cross turn: the rematch outranks the 28 untouched pairs of 7s
+  assert.equal(key(nextPair(model, upset, () => 0.5)), "1:2");
 });
 
 test("comparison actions vote, undo and report standings apart from the ratings", async () => {

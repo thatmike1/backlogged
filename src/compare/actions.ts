@@ -69,7 +69,8 @@ export function createComparison(store: DatabaseSync, random: () => number = Mat
         return {
           pair: pair ? { left: card(byId.get(pair[0])!), right: card(byId.get(pair[1])!) } : null,
           ...progress(votes, entries.length),
-          message: pair ? null : entries.length < 2 ? "Rate at least two games to compare them." : "Every pair is settled.",
+          message: pair ? null : entries.length < 2 ? "Rate at least two games to compare them."
+            : "No close calls left: every pair is answered, skipped or clearly apart. Rating more games opens new ones.",
         };
       },
     }),

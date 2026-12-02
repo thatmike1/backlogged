@@ -7,9 +7,10 @@
  * a vote between i and j sees only d = BETA * (s_i - s_j), through the Davidson tie extension of Bradley-Terry:
  *   P(i better) = e^(d/2) / Z    P(j better) = e^(-d/2) / Z    P(about equal) = NU / Z
  *   Z = e^(d/2) + e^(-d/2) + NU
- * the fit is the posterior mode (MAP), found with Newton's method; the log posterior is concave, so it converges.
- * the calibrated score is s_i itself, clamped to 1-10: a game nobody voted on keeps its rating, and the worst game
- * keeps its own rating instead of becoming a 1.
+ * the fit is the posterior mode (MAP). the log posterior is strictly concave, so the mode is unique; Newton's method
+ * with a backtracking line search reaches it, and the fit throws rather than return a point that is not the mode.
+ * the calibrated score is s_i itself, clamped to 1-10: a game nobody voted on keeps its rating, and the lowest game
+ * stays anchored at its own rating instead of being stretched to 1.
  */
 
 /** logit per rating point: among decided votes, a game one point higher wins e^BETA : 1, about 73% */
@@ -18,71 +19,118 @@ export const BETA = 1;
 export const TAU = 0.5;
 /** Davidson tie weight: two games of equal strength come out "about equal" NU / (2 + NU) of the time, a third */
 export const NU = 1;
+/** a pair whose order is less likely than this to be wrong is not worth asking about */
+export const OPEN = 0.05;
+/** after "about equal", a pair counts as settled while its fitted gap stays under this */
+export const LEVEL = 0.25;
 
 export type Outcome = "left" | "right" | "equal";
 export type Vote = { left: number; right: number; outcome: Outcome };
 export type Rated = { id: number; rating: number };
 export type Fit = {
   ids: number[];
+  /** the rating of each game, the prior mean */
+  ratings: Float64Array;
   /** posterior mode of each strength, in rating points */
   mean: Float64Array;
-  /** posterior covariance (inverse Hessian at the mode), row-major n x n */
+  /** Laplace approximation of the posterior covariance: the inverse negative Hessian at the mode, row-major n x n */
   covariance: Float64Array;
 };
 export type Standing = { id: number; rating: number; strength: number; sd: number; votes: number };
 
-/** the vote's log-likelihood terms as a function of d: slope y - g(d) and curvature g'(d) */
+/** log P(outcome | d), written to stay finite for any d */
+function voteLog(d: number, outcome: Outcome): number {
+  const half = Math.abs(d / 2);
+  // log Z = |d/2| + log(1 + e^(-|d|) + NU e^(-|d/2|))
+  const logZ = half + Math.log1p(Math.exp(-2 * half) + NU * Math.exp(-half));
+  return (outcome === "left" ? d / 2 : outcome === "right" ? -d / 2 : Math.log(NU)) - logZ;
+}
+
+/** the vote's derivatives in d: slope y - g(d) and curvature g'(d), both bounded */
 function voteTerms(d: number, outcome: Outcome) {
   const half = d / 2;
-  const z = Math.exp(half) + Math.exp(-half) + NU;
+  // divide through by e^|d/2| so large gaps do not overflow
+  const big = Math.exp(-Math.abs(half));
+  const z = 1 + big * big + NU * big;
   // y is d/dd of the numerator's log: +1/2 for a win, -1/2 for a loss, 0 for a tie
   const y = outcome === "left" ? 0.5 : outcome === "right" ? -0.5 : 0;
-  const g = Math.sinh(half) / z;
-  const curvature = (1 + (NU / 2) * Math.cosh(half)) / (z * z);
+  const g = (Math.sign(half) * (1 - big * big)) / 2 / z;
+  const curvature = (big * big + (NU / 4) * big * (1 + big * big)) / (z * z);
   return { slope: y - g, curvature };
 }
 
-export function fit(games: readonly Rated[], votes: readonly Vote[]): Fit {
-  const n = games.length;
+type Problem = { n: number; prior: Float64Array; pairs: { i: number; j: number; outcome: Outcome }[] };
+const precision = 1 / TAU ** 2;
+
+function logPosterior({ prior, pairs }: Problem, mean: Float64Array): number {
+  let total = 0;
+  for (let i = 0; i < mean.length; i += 1) total -= (precision / 2) * (mean[i]! - prior[i]!) ** 2;
+  for (const { i, j, outcome } of pairs) total += voteLog(BETA * (mean[i]! - mean[j]!), outcome);
+  return total;
+}
+
+/** gradient and negative Hessian of the log posterior at `mean` */
+function derivatives({ n, prior, pairs }: Problem, mean: Float64Array) {
+  const gradient = new Float64Array(n);
+  const hessian = new Float64Array(n * n);
+  for (let i = 0; i < n; i += 1) {
+    gradient[i] = -precision * (mean[i]! - prior[i]!);
+    hessian[i * n + i] = precision;
+  }
+  for (const { i, j, outcome } of pairs) {
+    const { slope, curvature } = voteTerms(BETA * (mean[i]! - mean[j]!), outcome);
+    gradient[i]! += BETA * slope;
+    gradient[j]! -= BETA * slope;
+    const c = BETA * BETA * curvature;
+    hessian[i * n + i]! += c;
+    hessian[j * n + j]! += c;
+    hessian[i * n + j]! -= c;
+    hessian[j * n + i]! -= c;
+  }
+  return { gradient, hessian };
+}
+
+function problem(games: readonly Rated[], votes: readonly Vote[]): Problem & { ids: number[] } {
   const ids = games.map(({ id }) => id);
   const index = new Map(ids.map((id, i) => [id, i]));
-  const prior = Float64Array.from(games, ({ rating }) => rating);
-  const precision = 1 / TAU ** 2;
   const pairs = votes.flatMap(({ left, right, outcome }) => {
     const i = index.get(left);
     const j = index.get(right);
     return i === undefined || j === undefined || i === j ? [] : [{ i, j, outcome }];
   });
-  const mean = Float64Array.from(prior);
-  let hessian = new Float64Array(n * n);
+  return { n: ids.length, ids, prior: Float64Array.from(games, ({ rating }) => rating), pairs };
+}
 
-  for (let iteration = 0; iteration < 50; iteration += 1) {
-    // gradient and negative Hessian of the log posterior
-    const gradient = new Float64Array(n);
-    hessian = new Float64Array(n * n);
-    for (let i = 0; i < n; i += 1) {
-      gradient[i] = -precision * (mean[i]! - prior[i]!);
-      hessian[i * n + i] = precision;
-    }
-    for (const { i, j, outcome } of pairs) {
-      const { slope, curvature } = voteTerms(BETA * (mean[i]! - mean[j]!), outcome);
-      gradient[i]! += BETA * slope;
-      gradient[j]! -= BETA * slope;
-      const c = BETA * BETA * curvature;
-      hessian[i * n + i]! += c;
-      hessian[j * n + j]! += c;
-      hessian[i * n + j]! -= c;
-      hessian[j * n + i]! -= c;
+export function fit(games: readonly Rated[], votes: readonly Vote[]): Fit {
+  const setup = problem(games, votes);
+  const { n, ids, prior } = setup;
+  let mean = Float64Array.from(prior);
+  let converged = false;
+  for (let iteration = 0; iteration < 100; iteration += 1) {
+    const { gradient, hessian } = derivatives(setup, mean);
+    if (Math.max(0, ...gradient.map(Math.abs)) < 1e-9) {
+      converged = true;
+      break;
     }
     const step = solve(hessian, gradient, n);
-    let largest = 0;
-    for (let i = 0; i < n; i += 1) {
-      mean[i]! += step[i]!;
-      largest = Math.max(largest, Math.abs(step[i]!));
+    // backtracking (Armijo): a full Newton step can overshoot once one game carries a lot of lopsided votes
+    const start = logPosterior(setup, mean);
+    let slope = 0;
+    for (let i = 0; i < n; i += 1) slope += gradient[i]! * step[i]!;
+    let t = 1;
+    let next = mean;
+    for (; t > 1e-12; t /= 2) {
+      next = mean.map((value, i) => value + t * step[i]!);
+      if (logPosterior(setup, next) >= start + 1e-4 * t * slope) break;
     }
-    if (largest < 1e-10) break;
+    if (t <= 1e-12) break;
+    mean = next;
   }
-  return { ids, mean, covariance: invert(hessian, n) };
+  if (!converged && Math.max(0, ...derivatives(setup, mean).gradient.map(Math.abs)) >= 1e-6) {
+    throw new Error("compare model: the fit did not reach the posterior mode");
+  }
+  // covariance at the accepted mode, not at the last iterate before it
+  return { ids, ratings: prior, mean, covariance: invert(derivatives(setup, mean).hessian, n) };
 }
 
 export function standings(games: readonly Rated[], votes: readonly Vote[]): Standing[] {
@@ -102,10 +150,12 @@ export function standings(games: readonly Rated[], votes: readonly Vote[]): Stan
 export const calibrated = (strength: number) => Math.round(Math.min(10, Math.max(1, strength)) * 10) / 10;
 
 /**
- * the next matchup: the pair whose current order is most likely wrong, P = Phi(-|mean_i - mean_j| / sd(s_i - s_j)),
- * using the full posterior covariance. a pair already compared k times counts 1 / (1 + 2k), a skipped pair is never
- * offered again, and `avoid` (the pair just answered) is left out. `random` breaks ties between equally open pairs,
- * which matters at the start, when every pair with the same rating scores exactly 0.5. left and right are shuffled.
+ * the next matchup. each pair scores P(order wrong) = Phi(-|m_i - m_j| / sd(s_i - s_j)) from the full posterior,
+ * divided by 1 + 2k for a pair already answered k times. on his shelf most pairs share a rating and score exactly
+ * 0.5, so every other question is kept for pairs rated apart, or for a rematch: a pair whose own votes still
+ * disagree with the fitted order, which is not discounted. never offered: a skipped pair; a pair answered "about
+ * equal" whose fitted gap is still under LEVEL; any pair scoring under OPEN. `avoid` (the pair just answered) is
+ * offered only when nothing else is open. null means nothing is worth asking. left and right are shuffled.
  */
 export function nextPair(
   model: Fit,
@@ -113,25 +163,46 @@ export function nextPair(
   random: () => number,
   avoid?: readonly [number, number],
 ): [number, number] | null {
-  const { ids, mean, covariance } = model;
+  const { ids, ratings, mean, covariance } = model;
   const n = ids.length;
   const key = (a: number, b: number) => (a < b ? `${a}:${b}` : `${b}:${a}`);
-  const asked = new Map<string, number>();
-  const skipped = new Set<string>();
+  // per pair: answers, net decided votes for the smaller id, whether the latest answer was "equal", skipped
+  const seen = new Map<string, { answers: number; net: number; level: boolean; skipped: boolean }>();
   for (const { left, right, outcome } of history) {
-    if (outcome === "skip") skipped.add(key(left, right));
-    else asked.set(key(left, right), (asked.get(key(left, right)) ?? 0) + 1);
+    const pair = key(left, right);
+    const entry = seen.get(pair) ?? { answers: 0, net: 0, level: false, skipped: false };
+    if (outcome === "skip") entry.skipped = true;
+    else {
+      entry.answers += 1;
+      entry.level = outcome === "equal";
+      const lowerWon = (outcome === "left") === (left < right);
+      if (outcome !== "equal") entry.net += lowerWon ? 1 : -1;
+    }
+    seen.set(pair, entry);
   }
+  const crossTurn = history.length % 2 === 1;
   const avoided = avoid && key(avoid[0], avoid[1]);
-  let best: { pair: [number, number]; value: number } | undefined;
+  let best: { pair: [number, number]; value: number; rank: number } | undefined;
   for (let i = 0; i < n; i += 1) {
     for (let j = i + 1; j < n; j += 1) {
       const pair = key(ids[i]!, ids[j]!);
-      if (pair === avoided || skipped.has(pair)) continue;
+      const past = seen.get(pair);
+      const gap = mean[i]! - mean[j]!;
+      if (past?.skipped || (past?.level && Math.abs(gap) < LEVEL)) continue;
       const variance = covariance[i * n + i]! + covariance[j * n + j]! - 2 * covariance[i * n + j]!;
-      const wrongOrder = normalCdf(-Math.abs(mean[i]! - mean[j]!) / Math.sqrt(Math.max(variance, 1e-12)));
-      const value = wrongOrder / (1 + 2 * (asked.get(pair) ?? 0)) + random() * 1e-6;
-      if (!best || value > best.value) best = { pair: [ids[i]!, ids[j]!], value };
+      const wrongOrder = normalCdf(-Math.abs(gap) / Math.sqrt(Math.max(variance, 1e-12)));
+      // net counts wins for the smaller id; turn it into wins for game i
+      const net = past ? (ids[i]! < ids[j]! ? past.net : -past.net) : 0;
+      const rematch = net !== 0 && Math.sign(net) !== Math.sign(gap);
+      const value = rematch ? wrongOrder : wrongOrder / (1 + 2 * (past?.answers ?? 0));
+      if (value < OPEN) continue;
+      // rank: 0 = the slot this turn is for, 1 = anything else, 2 = the pair just answered
+      const slot = !crossTurn || rematch || ratings[i] !== ratings[j] ? 0 : 1;
+      const rank = pair === avoided ? 2 : slot;
+      const score = value + random() * 1e-6;
+      if (!best || rank < best.rank || (rank === best.rank && score > best.value)) {
+        best = { pair: [ids[i]!, ids[j]!], value: score, rank };
+      }
     }
   }
   if (!best) return null;
@@ -190,4 +261,10 @@ function normalCdf(z: number): number {
   const t = 1 / (1 + 0.3275911 * x);
   const erf = 1 - ((((1.061405429 * t - 1.453152027) * t + 1.421413741) * t - 0.284496736) * t + 0.254829592) * t * Math.exp(-x * x);
   return z >= 0 ? (1 + erf) / 2 : (1 - erf) / 2;
+}
+
+/** for tests: the log posterior and its gradient at a point, to check the fit is the mode */
+export function probe(games: readonly Rated[], votes: readonly Vote[], mean: Float64Array) {
+  const setup = problem(games, votes);
+  return { logPosterior: logPosterior(setup, mean), gradient: derivatives(setup, mean).gradient };
 }

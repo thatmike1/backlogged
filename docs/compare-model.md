@@ -18,16 +18,18 @@ P(about equal) = ν        / Z        Z = e^(d/2) + e^(-d/2) + ν
 
 Skips are stored but carry no evidence.
 
-**Fit.** The strengths are the posterior mode (MAP), found with Newton's method on the log posterior. Per vote, with *y* = +½ for a left win, −½ for a right win and 0 for a tie:
+**Fit.** The strengths are the posterior mode (MAP), found with Newton's method on the log posterior plus a backtracking line search. Per vote, with *y* = +½ for a left win, −½ for a right win and 0 for a tie:
 
 ```
 ∂ℓ/∂d  = y − sinh(d/2) / Z
 −∂²ℓ/∂d² = (1 + (ν/2) cosh(d/2)) / Z²      (always positive)
 ```
 
-The prior adds *1/τ²* to every diagonal entry of the negative Hessian, so it is positive definite: the log posterior is concave, the mode is unique, and Newton converges in a few steps. The inverse Hessian at the mode is the posterior covariance, used for uncertainty and for choosing pairs.
+The prior adds *1/τ²* to every diagonal entry of the negative Hessian, so it is positive definite: the log posterior is strictly concave and the mode is unique. Concavity alone does not make plain Newton converge: once one game carries dozens of lopsided votes, the curvature of the vote terms is tiny and a full step overshoots (40 wins of a 3 over a 10 then 41 used to send the 3 back down). So each Newton step is halved until the log posterior rises enough (Armijo), the loop stops when every gradient entry is under 10⁻⁹, and the fit throws instead of returning a point whose gradient is still above 10⁻⁶. In normal use it takes two or three steps.
 
-**Calibrated score.** The strength is already on the rating scale, so the score shown is *s_i* clamped to 1-10 and rounded to one decimal. Nothing is stretched to fill the range: the lowest-rated game keeps its own rating rather than becoming a 1.
+The covariance is the Laplace approximation: the inverse of the negative Hessian, evaluated at the accepted mode. It is used for the uncertainty shown in standings and for choosing pairs.
+
+**Calibrated score.** The strength is already on the rating scale, so the score shown is *s_i* clamped to 1-10 and rounded to one decimal. Nothing is stretched to fill the range: the lowest-rated game stays anchored at its own rating rather than becoming a 1. Votes can still move it, like any other game.
 
 ## The constants and why
 
@@ -36,12 +38,18 @@ The prior adds *1/τ²* to every diagonal entry of the negative Hessian, so it i
 | β | 1 per rating point | among decided votes, a game one point higher wins *e*:1, about 73% of the time |
 | ν | 1 | two equally strong games come out "about equal" a third of the time |
 | τ | 0.5 rating points | how far votes can move a game before they need to be many and consistent |
+| OPEN | 0.05 | a pair less likely than this to be in the wrong order is not asked |
+| LEVEL | 0.25 rating points | after "about equal", the pair is settled while its fitted gap stays under this |
 
-τ was set from the behaviour it should produce, checked in `src/compare/compare.test.ts`:
+Near a zero gap only the product τ²β decides where the fit lands: a vote at *d* ≈ 0 pulls each game by β τ²/2 = 0.125 points. β = 1 is a plausible reading of how noisy his votes are, not a measured one, and τ was tuned with β fixed at 1; changing β means retuning τ.
+
+τ was set from the behaviour it should produce, each point asserted in `src/compare/compare.test.ts`:
 
 - one vote for an 8.5 over a 9 narrows the gap (8.63 and 8.87) but does not flip it;
-- two such votes bring them level, three put the 8.5 above;
-- one stray vote between games rated apart never reorders them; only games that shared a rating can swap.
+- two such votes bring them exactly level (the 9 stays first only on the rating tiebreak), three put the 8.5 above;
+- one stray vote between games rated half a point or more apart never reorders them; only games that shared a rating can swap.
+
+That last guarantee has an exact edge. One vote at a small gap moves each game 0.125 points toward the other, so a gap of 0.25 closes completely: a 9.75 that beats a 10 once ends level with it. His ratings come in half points except one 9.75, so on his shelf this edge touches only that game.
 
 With τ = 0.3 three votes were not enough; with τ = 0.75 a single vote flipped 8.5 and 9, which reads as noise winning over a rating he gave on purpose.
 
@@ -53,12 +61,22 @@ For every pair the model computes how likely their current order is wrong:
 P(wrong order) = Φ( −|m_i − m_j| / sd(s_i − s_j) ),   sd² = Σ_ii + Σ_jj − 2 Σ_ij
 ```
 
-using the full posterior covariance Σ. Close pairs and uncertain pairs score highest; a pair with equal strengths scores 0.5. The score is divided by *1 + 2k* for a pair already compared *k* times, a skipped pair is never offered again, and the pair just answered is skipped once so the same two never come back to back. A tiny random term breaks ties between equally open pairs, which matters at the start when every pair of games with the same rating scores exactly 0.5, and left and right are shuffled so neither side collects the favourite.
+using the full posterior covariance Σ. A pair already answered *k* times counts *P / (1 + 2k)*. Three rules sit on top, because of what his shelf looks like: of 100 rated games, 24 are 10s and a dozen are 9s, so about 600 pairs share a rating and all score exactly 0.5, while an 8.5 against a 9 scores 0.24. Ranked by *P* alone, every same-rated pair would come first, and an 8.5 he truly prefers to the 9s would not meet one for around 600 questions.
+
+- **Every other question is for pairs rated apart, or a rematch.** On odd turns the picker only considers pairs with different ratings, and rematches. A rematch is a pair whose own decided votes still point the other way from the fitted order (one upset vote for the 8.5 leaves it at 8.63 against 8.87); it is not discounted for having been asked. On his ratings, with one 8.5 planted as truly a 9.25 and every other answer honest, the 8.5 passes every 9 after 38 to 88 questions, where ranking by *P* alone took 595.
+- **"About equal" settles a pair.** A pair whose latest answer was "about equal" is not offered while its fitted gap stays under LEVEL = 0.25; if other votes pull the two apart, it opens again. Without this, a small pool of tied games cycles through the same pairs forever.
+- **Nothing below OPEN = 0.05 is asked.** That rules out games more than about 1.2 points apart, and pairs answered often enough that their discounted *P* falls under it. When no pair is left, `comparison.next` says there are no close calls left instead of inventing one.
+
+A skipped pair is never offered again. `avoid` is the pair the client just answered; the picker offers it only when nothing else is open, so with two rated games the same pair can come back. It only applies when the caller passes it (the web page and the ChatGPT connector both do). A tiny random term breaks ties between equally open pairs, and left and right are shuffled so neither side collects the favourite.
+
+**How strong "about equal" is.** Under Davidson, a tie pulls two games together by about *d/6* per answer near a zero gap, weaker than counting it as half a win. For an 8.5 and a 9 one "about equal" gives 8.52 and 8.98. That is on purpose: half a point apart already is about equal on a 1-10 scale, so the answer agrees with the ratings and should not move them much. Its main effect is on the picker, which stops asking that pair.
 
 ## Undo and storage
 
 Votes live in the `comparisons` table (left game, right game, outcome, time), apart from the library. `comparison.undo` deletes the latest row, and because the fit is a pure function of the ratings and the stored votes, the standings after an undo are exactly what they were before that vote.
 
-## Known limit
+## Known limits
 
-Twenty-odd games sit at 10. Strengths above 10 clamp to 10.0 on screen, so among those the order shows in the rank but not in the number. Letting the score run past 10 would show it, at the cost of leaving the 1-10 scale.
+Twenty-odd games sit at 10. Strengths above 10 clamp to 10.0 on screen, so among those the order shows in the rank but not in the number. Letting the score run past 10 would show it, at the cost of leaving the 1-10 scale. Since winners among the 10s cannot show more than 10.0 and losers drop, the shown 10s can look as if votes only ever lower them.
+
+Speed: the fit is dense Newton with an n × n Cholesky, about 4 ms at 100 rated games and 20 to 30 ms at 230; picking a pair adds a few ms. It is recomputed on every request, which is fine up to a few hundred rated games.
