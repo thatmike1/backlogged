@@ -248,7 +248,7 @@ export function nextPair(
       refits.set(at, fit(games, decided));
     }
     const { mean: then } = refits.get(at)!;
-    return Math.abs(then[i]! - then[j]!);
+    return then[i]! - then[j]!;
   };
   // parity over answered questions, so a skipped question does not use up the turn for pairs rated apart
   const crossTurn = history.filter(({ outcome }) => outcome !== "skip").length % 2 === 1;
@@ -273,8 +273,9 @@ export function nextPair(
       // he called them about equal, and other votes have since pulled them at least WIDEN further apart than they
       // were right after that answer: new evidence, so ask again. a gap that was already there is not a reason
       // (a pair that could not open even at full weight skips the refit)
-      const reopened = !!past?.level && wrongOrder / (1 + 2 * (past.equals - 1)) >= OPEN
-        && Math.abs(gap) >= gapAfter(past.levelAt, i, j) + WIDEN;
+      // moved by WIDEN away from level: further out on the same side, or across to the other side
+      const moved = (then: number) => Math.abs(gap - then) >= WIDEN && (Math.abs(gap) > Math.abs(then) || Math.sign(gap) !== Math.sign(then));
+      const reopened = !!past?.level && wrongOrder / (1 + 2 * (past.equals - 1)) >= OPEN && moved(gapAfter(past.levelAt, i, j));
       if (past?.level && !reopened) continue;
       // net counts wins for the smaller id; turn it into wins for game i
       const net = past ? (ids[i]! < ids[j]! ? past.net : -past.net) : 0;

@@ -307,6 +307,20 @@ test("about equal on games a point apart stays settled after one unrelated vote"
   for (const draw of [0.1, 0.5, 0.9]) assert.notEqual(key(nextPair(model, history, () => draw)), "1:2");
 });
 
+test("about equal reopens when other votes flip the pair, not only when they widen it", () => {
+  // an 8 and a 9 called level (-0.93 apart after the answer), then the 8 beats the 10s and the 7s beat the 9: the
+  // 8 now stands 0.76 above the 9. the gap is smaller than right after the answer, but it crossed to the other side
+  const games: Rated[] = [{ id: 1, rating: 8 }, { id: 2, rating: 9 }, { id: 3, rating: 10 }, { id: 4, rating: 10 }, { id: 5, rating: 7 }, { id: 6, rating: 7 }];
+  const history: Asked[] = [{ left: 1, right: 2, outcome: "equal" },
+    ...[3, 4, 3, 4, 3, 4].map((ten) => win(1, ten)), ...[5, 6, 5, 6, 5, 6].map((seven) => win(seven, 2))];
+  const model = fit(games, history.filter((v): v is Vote => v.outcome !== "skip"));
+  assert.ok(model.mean[0]! - model.mean[1]! > LEVEL);
+  // with every other pair skipped, the flipped pair is what is left
+  const others: Asked[] = [];
+  for (let a = 1; a <= 6; a += 1) for (let b = a + 1; b <= 6; b += 1) if (a !== 1 || b !== 2) others.push({ left: a, right: b, outcome: "skip" });
+  assert.equal(key(nextPair(model, [...history, ...others], () => 0.5)), "1:2");
+});
+
 test("a short session ends only when nothing is open, not because a game was just shown", () => {
   // "about equal" on the first pair; 9 vs 10 is still open even though the 9 was just on screen
   const games: Rated[] = [{ id: 1, rating: 8.5 }, { id: 2, rating: 9 }, { id: 3, rating: 10 }];
