@@ -54,6 +54,16 @@ test("a few consistent votes move an 8.5 above a 9", () => {
   assert.ok(strength(votes(3), 1) < strength(votes(3), 6));
 });
 
+test("against different 9s, an 8.5 needs four wins to pass the ones it beat and five to pass the rest", () => {
+  const games = [{ id: 1, rating: 8.5 }, ...[2, 3, 4, 5, 6, 7].map((id) => ({ id, rating: 9 }))];
+  const beat = (count: number) => standings(games, Array.from({ length: count }, (_, i) => win(1, 2 + i)));
+  const place = (count: number) => beat(count).findIndex(({ id }) => id === 1);
+  const three = beat(3);
+  assert.ok(Math.abs(three.find(({ id }) => id === 1)!.strength - three.find(({ id }) => id === 2)!.strength) < 1e-9);
+  assert.equal(place(4), 2);
+  assert.equal(place(5), 0);
+});
+
 test("one stray vote moves games closer but does not flip the list", () => {
   // every pair rated apart stays in rating order; only games that shared a rating may swap among themselves
   for (const votes of [[win(1, 2)], [win(5, 2)], [win(7, 6)]]) {
@@ -152,6 +162,19 @@ test("the next pair is the one most likely in the wrong order, never a skipped p
   assert.equal(key(nextPair(fit(two, [win(1, 2)]), history, () => 0.25, [1, 2])), "1:2");
 });
 
+test("without an explicit avoid the latest pair is not asked back to back", () => {
+  const games = [{ id: 1, rating: 9 }, { id: 2, rating: 9 }, { id: 3, rating: 8.5 }];
+  const history: Asked[] = [{ left: 1, right: 2, outcome: "left" }];
+  assert.notEqual(key(nextPair(fit(games, [win(1, 2)]), history, () => 0.25)), "1:2");
+});
+
+test("standings count only the votes the fit uses", () => {
+  const votes: Vote[] = [win(1, 999), win(1, 1), win(1, 2)];
+  const row = standings(shelf, votes).find(({ id }) => id === 1)!;
+  assert.equal(row.votes, 1);
+  assert.equal(row.strength, strength([win(1, 2)], 1));
+});
+
 /** a simulated Mike: answers from true values, decisively when they differ by at least `margin`, else "equal" */
 function session(games: Rated[], truth: Map<number, number>, questions: number, margin = 0.2) {
   const history: Asked[] = [];
@@ -197,10 +220,10 @@ test("an upset that the fit still disagrees with comes back as a rematch before 
     { id: 1, rating: 8.5 }, { id: 2, rating: 9 },
     ...Array.from({ length: 8 }, (_, i) => ({ id: 10 + i, rating: 7 })),
   ];
-  const upset: Asked[] = [{ left: 1, right: 2, outcome: "left" }];
-  const model = fit(games, [win(1, 2)]);
-  // the next turn is a cross turn: the rematch outranks the 28 untouched pairs of 7s
-  assert.equal(key(nextPair(model, upset, () => 0.5)), "1:2");
+  // the upset, then two questions among the 7s
+  const history: Vote[] = [win(1, 2), win(10, 11), win(12, 13)];
+  // the next turn is a cross turn: the rematch outranks the untouched pairs of 7s
+  assert.equal(key(nextPair(fit(games, history), history, () => 0.5)), "1:2");
 });
 
 test("comparison actions vote, undo and report standings apart from the ratings", async () => {

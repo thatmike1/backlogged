@@ -9,7 +9,7 @@
  *   Z = e^(d/2) + e^(-d/2) + NU
  * the fit is the posterior mode (MAP). the log posterior is strictly concave, so the mode is unique; Newton's method
  * with a backtracking line search reaches it, and the fit throws rather than return a point that is not the mode.
- * the calibrated score is s_i itself, clamped to 1-10: a game nobody voted on keeps its rating, and the lowest game
+ * the calibrated score is s_i itself, clamped to 1-10 and rounded to one decimal: a game nobody voted on keeps its rating, and the lowest game
  * stays anchored at its own rating instead of being stretched to 1.
  */
 
@@ -105,14 +105,16 @@ export function fit(games: readonly Rated[], votes: readonly Vote[]): Fit {
   const setup = problem(games, votes);
   const { n, ids, prior } = setup;
   let mean = Float64Array.from(prior);
-  let converged = false;
+  // the factor of the negative Hessian at the accepted mode, kept for the covariance
+  let atMode: Float64Array | undefined;
   for (let iteration = 0; iteration < 100; iteration += 1) {
     const { gradient, hessian } = derivatives(setup, mean);
+    const factor = cholesky(hessian, n);
     if (Math.max(0, ...gradient.map(Math.abs)) < 1e-9) {
-      converged = true;
+      atMode = factor;
       break;
     }
-    const step = solve(hessian, gradient, n);
+    const step = solveWith(factor, gradient, n);
     // backtracking (Armijo): a full Newton step can overshoot once one game carries a lot of lopsided votes
     const start = logPosterior(setup, mean);
     let slope = 0;
@@ -126,18 +128,23 @@ export function fit(games: readonly Rated[], votes: readonly Vote[]): Fit {
     if (t <= 1e-12) break;
     mean = next;
   }
-  if (!converged && Math.max(0, ...derivatives(setup, mean).gradient.map(Math.abs)) >= 1e-6) {
-    throw new Error("compare model: the fit did not reach the posterior mode");
+  if (!atMode) {
+    const { gradient, hessian } = derivatives(setup, mean);
+    if (Math.max(0, ...gradient.map(Math.abs)) >= 1e-6) throw new Error("compare model: the fit did not reach the posterior mode");
+    atMode = cholesky(hessian, n);
   }
   // covariance at the accepted mode, not at the last iterate before it
-  return { ids, ratings: prior, mean, covariance: invert(derivatives(setup, mean).hessian, n) };
+  return { ids, ratings: prior, mean, covariance: invertWith(atMode, n) };
 }
 
 export function standings(games: readonly Rated[], votes: readonly Vote[]): Standing[] {
   const { mean, covariance } = fit(games, votes);
   const n = games.length;
   const counts = new Map<number, number>();
+  const known = new Set(games.map(({ id }) => id));
   for (const { left, right } of votes) {
+    // the same votes the fit uses: both games rated, two different games
+    if (left === right || !known.has(left) || !known.has(right)) continue;
     counts.set(left, (counts.get(left) ?? 0) + 1);
     counts.set(right, (counts.get(right) ?? 0) + 1);
   }
@@ -154,8 +161,8 @@ export const calibrated = (strength: number) => Math.round(Math.min(10, Math.max
  * divided by 1 + 2k for a pair already answered k times. on his shelf most pairs share a rating and score exactly
  * 0.5, so every other question is kept for pairs rated apart, or for a rematch: a pair whose own votes still
  * disagree with the fitted order, which is not discounted. never offered: a skipped pair; a pair answered "about
- * equal" whose fitted gap is still under LEVEL; any pair scoring under OPEN. `avoid` (the pair just answered) is
- * offered only when nothing else is open. null means nothing is worth asking. left and right are shuffled.
+ * equal" whose fitted gap is still under LEVEL; any pair scoring under OPEN. `avoid`, the pair just answered
+ * (by default the latest pair in `history`), is offered only when nothing else is open. null means nothing is worth asking. left and right are shuffled.
  */
 export function nextPair(
   model: Fit,
@@ -181,7 +188,9 @@ export function nextPair(
     seen.set(pair, entry);
   }
   const crossTurn = history.length % 2 === 1;
-  const avoided = avoid && key(avoid[0], avoid[1]);
+  // without an explicit avoid, the latest pair in the history is the one just answered
+  const last = avoid ?? (history.length ? [history.at(-1)!.left, history.at(-1)!.right] : undefined);
+  const avoided = last && key(last[0], last[1]);
   let best: { pair: [number, number]; value: number; rank: number } | undefined;
   for (let i = 0; i < n; i += 1) {
     for (let j = i + 1; j < n; j += 1) {
@@ -239,12 +248,7 @@ function solveWith(l: Float64Array, b: Float64Array, n: number): Float64Array {
   return x;
 }
 
-function solve(a: Float64Array, b: Float64Array, n: number): Float64Array {
-  return solveWith(cholesky(a, n), b, n);
-}
-
-function invert(a: Float64Array, n: number): Float64Array {
-  const l = cholesky(a, n);
+function invertWith(l: Float64Array, n: number): Float64Array {
   const inverse = new Float64Array(n * n);
   for (let column = 0; column < n; column += 1) {
     const unit = new Float64Array(n);

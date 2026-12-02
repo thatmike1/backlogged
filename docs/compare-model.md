@@ -47,6 +47,7 @@ Near a zero gap only the product τ²β decides where the fit lands: a vote at *
 
 - one vote for an 8.5 over a 9 narrows the gap (8.63 and 8.87) but does not flip it;
 - two such votes bring them exactly level (the 9 stays first only on the rating tiebreak), three put the 8.5 above;
+- against different 9s, one win each, it takes more: three wins leave the 8.5 level with the three it beat, four put it above them, five above the 9s it never met. Each beaten 9 drops a little, so the 8.5 has less ground to make up against them;
 - one stray vote between games rated half a point or more apart never reorders them; only games that shared a rating can swap.
 
 That last guarantee has an exact edge. One vote at a small gap moves each game 0.125 points toward the other, so a gap of 0.25 closes completely: a 9.75 that beats a 10 once ends level with it. His ratings come in half points except one 9.75, so on his shelf this edge touches only that game.
@@ -67,7 +68,9 @@ using the full posterior covariance Σ. A pair already answered *k* times counts
 - **"About equal" settles a pair.** A pair whose latest answer was "about equal" is not offered while its fitted gap stays under LEVEL = 0.25; if other votes pull the two apart, it opens again. Without this, a small pool of tied games cycles through the same pairs forever.
 - **Nothing below OPEN = 0.05 is asked.** That rules out games more than about 1.2 points apart, and pairs answered often enough that their discounted *P* falls under it. When no pair is left, `comparison.next` says there are no close calls left instead of inventing one.
 
-A skipped pair is never offered again. `avoid` is the pair the client just answered; the picker offers it only when nothing else is open, so with two rated games the same pair can come back. It only applies when the caller passes it (the web page and the ChatGPT connector both do). A tiny random term breaks ties between equally open pairs, and left and right are shuffled so neither side collects the favourite.
+A skipped pair is never offered again. `avoid` is the pair just answered: the caller can pass it, and otherwise it is the latest pair in the history. The picker offers it only when nothing else is open, so with two rated games the same pair can come back.
+
+**Why not rank by information gain.** Scoring pairs by expected entropy reduction spreads questions more evenly, including to his lone 3 and 4, which *P(wrong order)* almost never asks about. Those games are far from every neighbour, so no plausible vote would reorder them; the questions are better spent where an order can actually change. A tiny random term breaks ties between equally open pairs, and left and right are shuffled so neither side collects the favourite.
 
 **How strong "about equal" is.** Under Davidson, a tie pulls two games together by about *d/6* per answer near a zero gap, weaker than counting it as half a win. For an 8.5 and a 9 one "about equal" gives 8.52 and 8.98. That is on purpose: half a point apart already is about equal on a 1-10 scale, so the answer agrees with the ratings and should not move them much. Its main effect is on the picker, which stops asking that pair.
 
