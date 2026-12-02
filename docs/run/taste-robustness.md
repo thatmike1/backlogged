@@ -54,4 +54,4 @@ The fixed control uses current cache game fields, which includes refreshed genre
 
 - Seed SHA-256 `cd9a4e4b9511a68d84b05ea382a9ce444f11b5b1f4c0b3571ec5f644d1e5f722`
 - Public-field SHA-256 `0ad4a1afe2b68e9237d0be082e033777917910c840e1fe4cddbcc0b731559e66`
-- Scorer SHA-256 `15de3c418f995408fa3962034fde4aadf2c881fbeab74c136a686a7c3b94b3d7`
+- Scorer SHA-256 `9b9e4f1a8af2ac750d8d6f63f758bce224db8e71465a619f1e237ebc00177392`

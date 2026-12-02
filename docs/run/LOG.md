@@ -47,3 +47,9 @@ All times are Europe/Prague. The run is on `night-1` in the laptop checkout.
 - After two cards on a phone-width viewport, Discover puts the wildcard above the remaining picks. All four live routes and the 546-game fixture passed width and screenshot checks again. The revised notes and hours editor passed save and undo checks in the open dialog.
 - The [ridge experiment](taste-experiments.md) reached 0.675 AUC / 0.520 NDCG@10 on the main franchise holdout. The existing blend scored 0.728 / 0.611. Kept the existing blend. The new offline script and tests reproduce both comparisons.
 - Cleanup before replacing draft captures: the untracked `portfolio-*` and `compact-final-*` frames from this pass are superseded by `night-1-*` and `full-shelf-546-*`. Remove only those superseded local captures after checking their replacements.
+
+## 01:50 · Ranked order and conflicting evidence
+
+- The ranking review reproduced two more issues: regrouping by 10s could undo the API’s diverse first four, and negative matches looked like positive picks. Discover now keeps the server order. A conflicting match shows its low-rated source when one is available, and weaker positive evidence is marked as a loose match.
+- Build, 36 unit checks and 11 Playwright cases passed. The added browser case verifies the exact first four against the returned API order and checks the named low-rating reason on a negatively scored title. Both offline judges reproduced their earlier metrics and recorded the matching scorer digest.
+- Refreshed the current screenshots at 2560px, 1600px and 390px. The next check is a clean install in an ignored directory. Remove just that scratch directory afterward.

@@ -133,7 +133,7 @@ function presentPick(pick: TastePick<PublicGame>, kind: "ranked" | "wildcard", f
     ...pick,
     kind,
     reasons,
-    reasonMessage: reasons.length ? null : sparseReason,
+    reasonMessage: pick.tasteScore < 0 ? "Some of your ratings point against this pick." : reasons.length ? null : sparseReason,
   };
 }
 
@@ -250,7 +250,9 @@ export function createDiscovery(store: DatabaseSync, fetchGames = catalogQuery) 
         );
         const tasteEntries = library.map(withPublicMetadata);
         const currentFavorites = favoriteGames(tasteEntries);
-        const ranked = rankGames(fitTaste(tasteEntries), games, { limit, maxPerFranchise: 2, freshFranchisesFirst: 4 });
+        const ranked = rankGames(fitTaste(tasteEntries), games, {
+          limit, maxPerFranchise: 2, freshFranchisesFirst: 4, includeCautions: true,
+        });
         return {
           ranked: ranked.ranked.map((pick) => presentPick(pick, "ranked", currentFavorites)),
           wildcard: ranked.wildcard ? presentPick(ranked.wildcard, "wildcard", currentFavorites) : null,

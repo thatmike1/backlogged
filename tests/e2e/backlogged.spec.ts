@@ -89,7 +89,7 @@ test("rating a discovery pick deals a new list and refits the taste evidence", a
   const sequel = page.getByRole("article", { name: prismSequel.name, exact: true });
   await expect(pick).toHaveCount(0);
   await expect(sequel.getByRole("link", { name: `${prism.name}, your rating 10 out of 10` })).toBeVisible();
-  const canon = page.getByRole("region", { name: "From your 10s" });
+  const canon = page.getByRole("region", { name: /From your 10s|For your shelf/ });
   await expect(canon.getByRole("article", { name: prismSequel.name, exact: true })).toBeVisible();
   expect(backlogged.entry(prism.igdbId)).toMatchObject({ status: "played", userRating: 10 });
 });
@@ -259,4 +259,24 @@ test("edits notes and hours from the cover, then undoes just those fields", asyn
   });
   await expect(dialog.getByLabel("Notes", { exact: true })).toHaveValue("Original test note");
   await expect(dialog.getByLabel("Hours played")).toHaveValue("");
+});
+
+
+test("Discover preserves API order and discloses a negative match honestly", async ({ page, request }) => {
+  await expect(await request.post("/api/actions/library.update", { data: { igdbId: favorite.igdbId, userRating: 10 } })).toBeOK();
+  await expect(await request.post("/api/actions/library.add", { data: { igdbId: prism.igdbId, status: "played", userRating: 1 } })).toBeOK();
+  const incoming = page.waitForResponse("**/api/actions/discovery.get");
+  await page.goto("/");
+  const candidate = z.object({ id: z.number(), tasteScore: z.number(), game: z.object({ name: z.string() }) });
+  const { result: { ranked, wildcard } } = z.object({ result: z.object({ ranked: z.array(candidate), wildcard: candidate.nullable() }) })
+    .parse(await (await incoming).json());
+  const leading = page.getByRole("region", { name: "For your shelf" });
+  await expect(leading.getByRole("article")).toHaveCount(4);
+  const visibleOrder = await leading.getByRole("article").evaluateAll(cards => cards.map(card => card.getAttribute("aria-label")));
+  expect(visibleOrder).toEqual(ranked.slice(0, 4).map(pick => pick.game.name));
+  const match = [...ranked, wildcard].find(pick => pick?.id === prismSequel.igdbId);
+  expect(match?.tasteScore).toBeLessThan(0);
+  const conflicted = page.getByRole("article", { name: prismSequel.name, exact: true });
+  await expect(conflicted.getByText("Some of your ratings point against this pick.")).toBeVisible();
+  await expect(conflicted.getByRole("link", { name: `${prism.name}, your rating 1 out of 10` })).toBeVisible();
 });

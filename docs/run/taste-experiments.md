@@ -43,4 +43,4 @@ node taste/linear-probe.mjs
 The runner opens both databases read-only. It reads statuses and personal ratings from the tracked seed and selects public cache fields for seed game IDs only, with seed metadata as a fallback. It prints aggregate counts, metrics and digests. The live baseline uses the same public-field snapshot and production scorer as the [franchise robustness run](taste-robustness.md).
 
 - Public-field SHA-256 `0ad4a1afe2b68e9237d0be082e033777917910c840e1fe4cddbcc0b731559e66`
-- Scorer SHA-256 `15de3c418f995408fa3962034fde4aadf2c881fbeab74c136a686a7c3b94b3d7`
+- Scorer SHA-256 `9b9e4f1a8af2ac750d8d6f63f758bce224db8e71465a619f1e237ebc00177392`

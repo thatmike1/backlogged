@@ -15,6 +15,9 @@ interface Pick {
   id: number;
   game: Game;
   reasons: Reason[];
+  cautions?: Reason[];
+  confidence: 'low' | 'moderate';
+  tasteScore: number;
   reasonMessage: string | null;
 }
 
@@ -46,7 +49,8 @@ function PickCard({ pick, library, pending, onChange, onRate, featured = false }
   pending: boolean;
   featured?: boolean;
 }) {
-  const { game, reasons, reasonMessage } = pick;
+  const { game, reasons, reasonMessage, tasteScore } = pick;
+  const caution = pick.cautions?.[0];
   const phrase = (reason: Reason) => {
     switch (reason.kind) {
       case 'similarGames': return 'IGDB lists it alongside';
@@ -66,9 +70,13 @@ function PickCard({ pick, library, pending, onChange, onRate, featured = false }
       <h3><Link to={`/game/${game.igdbId}`}>{game.name}</Link>{year && <span className="metadata">{year}</span>}</h3>
       {game.genres.length > 0 && <p className="metadata">{game.genres.slice(0, 3).join(' · ')}</p>}
       <div className="pick-reasons">
-        {reasons.length ? <ul>{reasons.slice(0, 2).map(reason => <li key={`${reason.source.id}-${reason.kind}-${reason.feature}`}>
-          {phrase(reason)}{' '}<Reference reason={reason} library={library} />
-        </li>)}</ul> : <p>{reasonMessage}</p>}
+        {reasonMessage && <p className="pick-fit-note">{reasonMessage}</p>}
+        {!reasonMessage && pick.confidence === 'low' && <p className="pick-fit-note">Loose match</p>}
+        {tasteScore < 0 && caution ? <p>{phrase(caution)}{' '}<Reference reason={caution} library={library} /></p> : reasons.length > 0 && (
+          <ul>{reasons.slice(0, 2).map(reason => <li key={`${reason.source.id}-${reason.kind}-${reason.feature}`}>
+            {phrase(reason)}{' '}<Reference reason={reason} library={library} />
+          </li>)}</ul>
+        )}
       </div>
       <div className="pick-choices">
         <button className="press-button primary-button" type="button" disabled={pending} onClick={() => void onChange(game, { status: 'wishlist' })}>Want it</button>
@@ -92,10 +100,10 @@ export function Discover({ entries, pending, onChange, onRate }: DiscoverProps) 
   });
   const picks = recommendations.data?.ranked.filter(pick => !library.has(pick.id)) ?? [];
   const wildcard = recommendations.data?.wildcard;
-  const canon = picks.filter(pick => pick.reasons[0]?.source.rating === 10);
-  const others = picks.filter(pick => pick.reasons[0]?.source.rating !== 10);
-  const leading = (canon.length ? canon : others).slice(0, 4);
-  const more = canon.length ? [...canon.slice(4), ...others] : others.slice(4);
+  const leading = picks.slice(0, 4);
+  const more = picks.slice(4);
+  const fromTens = leading.length > 0 && leading.every(pick => pick.tasteScore > 0
+    && pick.reasons[0]?.source.rating === 10);
   const showWildcard = wildcard && !library.has(wildcard.id);
   const knownElsewhere = !recommendations.isError && !recommendations.isPending && !picks.length && !showWildcard;
   const retry = () => void recommendations.refetch();
@@ -119,10 +127,10 @@ export function Discover({ entries, pending, onChange, onRate }: DiscoverProps) 
       <button className="press-button" type="button" onClick={retry}>Refresh picks</button>
       {!!wildcardsSeen.length && <button className="text-button" type="button" onClick={() => setWildcardsSeen([])}>Show passed wildcards again</button>}
     </section>}
-    {leading.length > 0 && <section className={`discovery-lane ${canon.length ? 'discovery-canon' : 'discovery-matches'}`} aria-labelledby="discover-leading">
+    {leading.length > 0 && <section className={`discovery-lane ${fromTens ? 'discovery-canon' : 'discovery-matches'}`} aria-labelledby="discover-leading">
       <div className="discovery-lane-label">
-        {canon.length > 0 && <span className="tier-number" aria-hidden="true">10</span>}
-        <h2 id="discover-leading">{canon.length ? 'From your 10s' : 'For your shelf'}</h2>
+        {fromTens && <span className="tier-number" aria-hidden="true">10</span>}
+        <h2 id="discover-leading">{fromTens ? 'From your 10s' : 'For your shelf'}</h2>
       </div>
       <div className={`discovery-grid discovery-leading${showSmallPicks ? ' discovery-leading-expanded' : ''}`} id="discover-leading-picks">
         {leading.map((pick, index) => card(pick, index === 0))}

@@ -56,6 +56,7 @@
 .discovery-pick h3 .metadata { margin-left: .55em; font-weight: 500; white-space: nowrap; }
 .discovery-pick-body > .metadata { margin-top: 5px; }
 .pick-reasons { margin-top: 10px; font-size: .99rem; line-height: 1.55; overflow-wrap: anywhere; }
+.pick-fit-note { font-weight: 700; font-size: .88em; margin-bottom: 4px; }
 .pick-reasons li+li { margin-top: 3px; }
 .reason-reference {
   display: inline-flex;
