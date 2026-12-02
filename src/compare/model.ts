@@ -21,8 +21,8 @@ export const TAU = 0.5;
 export const NU = 1;
 /** a pair whose order is less likely than this to be wrong is not worth asking about */
 export const OPEN = 0.05;
-/** after "about equal", a pair counts as settled while its fitted gap stays under this */
-export const LEVEL = 0.25;
+/** after "about equal", a pair counts as settled while its fitted gap stays under this: wider than his half-point steps */
+export const LEVEL = 0.75;
 
 export type Outcome = "left" | "right" | "equal";
 export type Vote = { left: number; right: number; outcome: Outcome };
@@ -69,10 +69,10 @@ function logPosterior({ prior, pairs }: Problem, mean: Float64Array): number {
   return total;
 }
 
-/** gradient and negative Hessian of the log posterior at `mean` */
-function derivatives({ n, prior, pairs }: Problem, mean: Float64Array) {
+/** gradient and negative Hessian of the log posterior at `mean` (the Hessian left empty when not wanted) */
+function derivatives({ n, prior, pairs }: Problem, mean: Float64Array, withHessian = true) {
   const gradient = new Float64Array(n);
-  const hessian = new Float64Array(n * n);
+  const hessian = new Float64Array(withHessian ? n * n : 0);
   for (let i = 0; i < n; i += 1) {
     gradient[i] = -precision * (mean[i]! - prior[i]!);
     hessian[i * n + i] = precision;
@@ -81,6 +81,7 @@ function derivatives({ n, prior, pairs }: Problem, mean: Float64Array) {
     const { slope, curvature } = voteTerms(BETA * (mean[i]! - mean[j]!), outcome);
     gradient[i]! += BETA * slope;
     gradient[j]! -= BETA * slope;
+    if (!withHessian) continue;
     const c = BETA * BETA * curvature;
     hessian[i * n + i]! += c;
     hessian[j * n + j]! += c;
@@ -115,8 +116,11 @@ export function fit(games: readonly Rated[], votes: readonly Vote[]): Fit {
       break;
     }
     const step = solveWith(factor, gradient, n);
-    // backtracking (Armijo): a full Newton step can overshoot once one game carries a lot of lopsided votes
+    // backtracking (Armijo): a full Newton step can overshoot once one game carries a lot of lopsided votes.
+    // near the mode the gain falls below the roundoff of the summed log posterior and Armijo can no longer
+    // tell a good step from a bad one; there a step that at least halves the gradient is accepted instead
     const start = logPosterior(setup, mean);
+    const steepest = Math.max(0, ...gradient.map(Math.abs));
     let slope = 0;
     for (let i = 0; i < n; i += 1) slope += gradient[i]! * step[i]!;
     let t = 1;
@@ -124,6 +128,10 @@ export function fit(games: readonly Rated[], votes: readonly Vote[]): Fit {
     for (; t > 1e-12; t /= 2) {
       next = mean.map((value, i) => value + t * step[i]!);
       if (logPosterior(setup, next) >= start + 1e-4 * t * slope) break;
+      // only where the expected gain is too small for the summed log posterior to resolve; further out a
+      // smaller gradient can sit on the wrong side of the mode
+      const unresolvable = t * slope < 1e-10 * (1 + Math.abs(start));
+      if (unresolvable && Math.max(0, ...derivatives(setup, next, false).gradient.map(Math.abs)) <= steepest / 2) break;
     }
     if (t <= 1e-12) break;
     mean = next;
@@ -150,7 +158,11 @@ export function standings(games: readonly Rated[], votes: readonly Vote[]): Stan
   }
   return games.map(({ id, rating }, i) => ({
     id, rating, strength: mean[i]!, sd: Math.sqrt(covariance[i * n + i]!), votes: counts.get(id) ?? 0,
-  })).sort((a, b) => b.strength - a.strength || b.rating - a.rating || a.id - b.id);
+  })).sort((a, b) => {
+    // strengths within solver precision are a tie, broken by rating, so roundoff never reorders his ratings
+    const gap = b.strength - a.strength;
+    return (Math.abs(gap) > 1e-9 ? gap : 0) || b.rating - a.rating || a.id - b.id;
+  });
 }
 
 /** the score shown on the 1-10 scale, to one decimal */

@@ -25,7 +25,7 @@ Skips are stored but carry no evidence.
 −∂²ℓ/∂d² = (1 + (ν/2) cosh(d/2)) / Z²      (always positive)
 ```
 
-The prior adds *1/τ²* to every diagonal entry of the negative Hessian, so it is positive definite: the log posterior is strictly concave and the mode is unique. Concavity alone does not make plain Newton converge: once one game carries dozens of lopsided votes, the curvature of the vote terms is tiny and a full step overshoots (40 wins of a 3 over a 10 then 41 used to send the 3 back down). So each Newton step is halved until the log posterior rises enough (Armijo), the loop stops when every gradient entry is under 10⁻⁹, and the fit throws instead of returning a point whose gradient is still above 10⁻⁶. In normal use it takes two or three steps.
+The prior adds *1/τ²* to every diagonal entry of the negative Hessian, so it is positive definite: the log posterior is strictly concave and the mode is unique. Concavity alone does not make plain Newton converge: once one game carries dozens of lopsided votes, the curvature of the vote terms is tiny and a full step overshoots (40 wins of a 3 over a 10 then 41 used to send the 3 back down). So each Newton step is halved until the log posterior rises enough (Armijo). Very close to the mode that gain drops below the roundoff of the summed log posterior, and Armijo can then reject a good step; only there, where the expected gain is under 10⁻¹⁰ of the total, a step that at least halves the largest gradient entry is accepted instead. The loop stops when every gradient entry is under 10⁻⁹, and the fit throws instead of returning a point whose gradient is still above 10⁻⁶. In normal use it takes two or three steps.
 
 The covariance is the Laplace approximation: the inverse of the negative Hessian, evaluated at the accepted mode. It is used for the uncertainty shown in standings and for choosing pairs.
 
@@ -39,9 +39,9 @@ The covariance is the Laplace approximation: the inverse of the negative Hessian
 | ν | 1 | two equally strong games come out "about equal" a third of the time |
 | τ | 0.5 rating points | how far votes can move a game before they need to be many and consistent |
 | OPEN | 0.05 | a pair less likely than this to be in the wrong order is not asked |
-| LEVEL | 0.25 rating points | after "about equal", the pair is settled while its fitted gap stays under this |
+| LEVEL | 0.75 rating points | after "about equal", the pair is settled while its fitted gap stays under this |
 
-Near a zero gap only the product τ²β decides where the fit lands: a vote at *d* ≈ 0 pulls each game by β τ²/2 = 0.125 points. β = 1 is a plausible reading of how noisy his votes are, not a measured one, and τ was tuned with β fixed at 1; changing β means retuning τ.
+A single vote at a zero gap pulls each game by β τ²/2 = 0.125 points (the vote's slope of ½, times β, times the prior variance). Beyond that first vote both τ²β and τ²β² matter, through the curvature, so β and τ are a pair: β = 1 is a plausible reading of how noisy his votes are, not a measured one, τ was tuned with β fixed at 1, and changing β means retuning τ.
 
 τ was set from the behaviour it should produce, each point asserted in `src/compare/compare.test.ts`:
 
@@ -50,7 +50,7 @@ Near a zero gap only the product τ²β decides where the fit lands: a vote at *
 - against different 9s, one win each, it takes more: three wins leave the 8.5 level with the three it beat, four put it above them, five above the 9s it never met. Each beaten 9 drops a little, so the 8.5 has less ground to make up against them;
 - one stray vote between games rated half a point or more apart never reorders them; only games that shared a rating can swap.
 
-That last guarantee has an exact edge. One vote at a small gap moves each game 0.125 points toward the other, so a gap of 0.25 closes completely: a 9.75 that beats a 10 once ends level with it. His ratings come in half points except one 9.75, so on his shelf this edge touches only that game.
+That last guarantee has an exact edge. One vote at a small gap moves each game 0.125 points toward the other, so a gap of 0.25 closes completely: a 9.75 that beats a 10 once ends level with it. His ratings come in half points except one 9.75, so on his shelf this edge touches only that game. At an exact tie the standings put the higher rating first; strengths within 10⁻⁹ of each other count as tied, so the solver's last digits never decide it.
 
 With τ = 0.3 three votes were not enough; with τ = 0.75 a single vote flipped 8.5 and 9, which reads as noise winning over a rating he gave on purpose.
 
@@ -64,15 +64,15 @@ P(wrong order) = Φ( −|m_i − m_j| / sd(s_i − s_j) ),   sd² = Σ_ii + Σ_j
 
 using the full posterior covariance Σ. A pair already answered *k* times counts *P / (1 + 2k)*. Three rules sit on top, because of what his shelf looks like: of 100 rated games, 24 are 10s and a dozen are 9s, so about 600 pairs share a rating and all score exactly 0.5, while an 8.5 against a 9 scores 0.24. Ranked by *P* alone, every same-rated pair would come first, and an 8.5 he truly prefers to the 9s would not meet one for around 600 questions.
 
-- **Every other question is for pairs rated apart, or a rematch.** On odd turns the picker only considers pairs with different ratings, and rematches. A rematch is a pair whose own decided votes still point the other way from the fitted order (one upset vote for the 8.5 leaves it at 8.63 against 8.87); it is not discounted for having been asked. On his ratings, with one 8.5 planted as truly a 9.25 and every other answer honest, the 8.5 passes every 9 after 38 to 88 questions, where ranking by *P* alone took 595.
-- **"About equal" settles a pair.** A pair whose latest answer was "about equal" is not offered while its fitted gap stays under LEVEL = 0.25; if other votes pull the two apart, it opens again. Without this, a small pool of tied games cycles through the same pairs forever.
+- **Every other question prefers pairs rated apart, or a rematch.** On odd turns the picker ranks pairs with different ratings and rematches ahead of everything else, and falls back to a same-rated pair only when none of those is open. A rematch is a pair whose own decided votes still point the other way from the fitted order (one upset vote for the 8.5 leaves it at 8.63 against 8.87); it is not discounted for having been asked. On his ratings, with one 8.5 planted as truly a 9.25 and every other answer honest, the 8.5 passed every 9 after 38 to 130 questions across a dozen simulated runs (median around 50), where ranking by *P* alone took 595.
+- **"About equal" settles a pair.** A pair whose latest answer was "about equal" is not offered while its fitted gap stays under LEVEL = 0.75, wider than his half-point rating steps, so an 8.5 and a 9 he calls level are not asked again. If other votes pull the two further apart than that, it opens again. Without this, a small pool of tied games cycles through the same pairs forever.
 - **Nothing below OPEN = 0.05 is asked.** That rules out games more than about 1.2 points apart, and pairs answered often enough that their discounted *P* falls under it. When no pair is left, `comparison.next` says there are no close calls left instead of inventing one.
 
 A skipped pair is never offered again. `avoid` is the pair just answered: the caller can pass it, and otherwise it is the latest pair in the history. The picker offers it only when nothing else is open, so with two rated games the same pair can come back.
 
-**Why not rank by information gain.** Scoring pairs by expected entropy reduction spreads questions more evenly, including to his lone 3 and 4, which *P(wrong order)* almost never asks about. Those games are far from every neighbour, so no plausible vote would reorder them; the questions are better spent where an order can actually change. A tiny random term breaks ties between equally open pairs, and left and right are shuffled so neither side collects the favourite.
+**Why not rank by information gain.** Scoring pairs by expected entropy reduction spreads questions more evenly, including to his lone 3 and 4, which *P(wrong order)* almost never asks about. His 3 and 4 are a point apart, so *P(wrong order)* does ask about them (about 0.08), just late, and five consistent upsets would swap them. Information gain would ask about lone games because they are uncertain, whether or not an order near them is in doubt; the questions are better spent where an order is likely to change. A tiny random term breaks ties between equally open pairs, and left and right are shuffled so neither side collects the favourite.
 
-**How strong "about equal" is.** Under Davidson, a tie pulls two games together by about *d/6* per answer near a zero gap, weaker than counting it as half a win. For an 8.5 and a 9 one "about equal" gives 8.52 and 8.98. That is on purpose: half a point apart already is about equal on a 1-10 scale, so the answer agrees with the ratings and should not move them much. Its main effect is on the picker, which stops asking that pair.
+**How strong "about equal" is.** Under Davidson the slope a tie adds is about *−d/6* near a zero gap, weaker than counting it as half a win; after the prior pulls back, one tie shrinks the fitted gap by about a thirteenth. For an 8.5 and a 9 one "about equal" gives 8.52 and 8.98. That is on purpose: half a point apart already is about equal on a 1-10 scale, so the answer agrees with the ratings and should not move them much. Its main effect is on the picker, which stops asking that pair.
 
 ## Undo and storage
 

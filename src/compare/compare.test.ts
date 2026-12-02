@@ -83,6 +83,14 @@ test("the stray-vote guarantee holds down to half a point and no further", () =>
   assert.ok(kept[1]! - kept[0]! > 0.2);
 });
 
+test("an exact tie keeps the higher rating first, whatever the solver's last digits", () => {
+  // eight wins of a 7 over a 9 put both exactly at 8; the 9 stays first on the rating tiebreak
+  for (const [low, high, count] of [[7, 9, 8], [8.5, 9, 2], [7, 8.75, 7], [3, 10, 28]] as const) {
+    const games = [{ id: 1, rating: low }, { id: 2, rating: high }];
+    assert.equal(standings(games, Array.from({ length: count }, () => win(1, 2)))[0]!.id, 2, `${low} vs ${high}`);
+  }
+});
+
 test("about equal pulls two games together without ordering them", () => {
   const tie: Vote = { left: 1, right: 2, outcome: "equal" };
   assert.ok(strength([tie], 1) > 8.5 && strength([tie], 2) < 9);
@@ -105,7 +113,7 @@ test("the calibrated score stays on 1-10 and the lowest game stays anchored near
 test("the fit lands on the mode even under many lopsided votes", () => {
   const pair = [{ id: 1, rating: 3 }, { id: 2, rating: 10 }];
   let previous = 3;
-  for (const count of [1, 10, 40, 41, 60, 200]) {
+  for (const count of [1, 10, 40, 41, 42, 60, 116, 200, 252, 300, 400]) {
     const votes = Array.from({ length: count }, () => win(1, 2));
     const { mean } = fit(pair, votes);
     const { gradient } = probe(pair, votes, mean);
@@ -114,6 +122,9 @@ test("the fit lands on the mode even under many lopsided votes", () => {
     assert.ok(mean[0]! > previous, `${count} wins move the 3 up`);
     previous = mean[0]!;
   }
+  // a pile of "about equal" between a 1 and a 10 pulls them together, never apart, and stays finite
+  const level = fit([{ id: 1, rating: 1 }, { id: 2, rating: 10 }], Array.from({ length: 10000 }, (): Vote => ({ left: 1, right: 2, outcome: "equal" }))).mean;
+  assert.ok(level[0]! > 1 && level[1]! < 10 && level[0]! < level[1]!);
   const library = [{ id: 1, rating: 1 }, ...Array.from({ length: 24 }, (_, i) => ({ id: i + 2, rating: 10 }))];
   const votes = library.slice(1).flatMap(({ id }) => Array.from({ length: 5 }, () => win(1, id)));
   const { mean } = fit(library, votes);
@@ -213,6 +224,13 @@ test("a pair answered about equal is not asked again while it stays level, so a 
   const votes = session(games, new Map(games.map(({ id }) => [id, 10])), 50);
   assert.equal(votes.length, 3);
   assert.ok(votes.every(({ outcome }) => outcome === "equal"));
+});
+
+test("an 8.5 and a 9 answered about equal are not asked again", () => {
+  const games: Rated[] = [{ id: 1, rating: 8.5 }, { id: 2, rating: 9 }, { id: 3, rating: 6 }];
+  const history: Vote[] = [{ left: 1, right: 2, outcome: "equal" }];
+  assert.equal(nextPair(fit(games, history), history, () => 0.5), null);
+  assert.ok(LEVEL > 0.5);
 });
 
 test("an upset that the fit still disagrees with comes back as a rematch before fresh ties", () => {
