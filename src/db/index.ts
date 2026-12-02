@@ -15,6 +15,7 @@ import type {
   LibraryFilters,
 } from "../types/index.js";
 import { additions, columnAdditions, schema } from "./schema.js";
+import { markBornShifted, shiftRatings } from "./rating-shift.js";
 import { isVibeRating } from "../scale.mjs";
 import { emptyMetadata, gameMetadata, type GameData } from "../types/index.js";
 
@@ -75,6 +76,9 @@ export function getDb(path = process.env.BACKLOGGED_DB ?? DB_PATH): DatabaseSync
       const columns = db.prepare(`SELECT name FROM pragma_table_info('${table}')`).all();
       if (!columns.some(({ name }) => name === column)) db.exec(`ALTER TABLE ${table} ADD COLUMN ${definition}`);
     }
+    // a new database is born on the new rating scale; an existing one moves down a point once (see rating-shift.ts)
+    if (!hasGames || filename === ":memory:") markBornShifted(db);
+    else shiftRatings(db, filename);
     return db;
   } catch (error) {
     db.close();

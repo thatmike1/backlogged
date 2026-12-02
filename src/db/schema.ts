@@ -94,6 +94,22 @@ CREATE TABLE IF NOT EXISTS comparisons (
   created_at TEXT DEFAULT CURRENT_TIMESTAMP,
   CHECK (left_game_id <> right_game_id)
 );
+
+-- one row per one-off data migration that must never run twice; see src/db/rating-shift.ts
+CREATE TABLE IF NOT EXISTS migrations (
+  name TEXT PRIMARY KEY,
+  state TEXT NOT NULL,
+  applied_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+
+-- every rating as it was before the shift down one point (2 Dec 2026), so the shift can be checked and undone
+CREATE TABLE IF NOT EXISTS rating_shift (
+  library_id INTEGER PRIMARY KEY,
+  game_id INTEGER NOT NULL,
+  original_rating REAL NOT NULL,
+  original_updated_at TEXT,
+  shifted_at TEXT NOT NULL
+);
 `;
 
 /** columns added to existing tables after the first schema; getDb adds any that a database lacks */
