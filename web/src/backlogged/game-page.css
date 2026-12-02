@@ -183,12 +183,8 @@
 .game-page-more-covers { display: block; margin-top: 8px; font-size: .86rem; }
 .game-page-covers li { flex: 0 0 var(--related-cover); min-width: 0; }
 .game-page-covers .cover-placeholder, .game-page-pick-cover .cover-placeholder { font-size: .79rem; }
-.game-page-cover-link { display: block; text-decoration: none; }
-.game-page-cover-link:hover .cover-title { text-decoration: underline; }
-.game-page-cover-link:hover .cover-art { box-shadow: 3px 3px 0 var(--ink); }
 .game-page-lane-rejected .cover-art { filter: grayscale(1); opacity: .8; }
-.game-page-lane-rejected .game-page-cover-link:hover .cover-art,
-.game-page-lane-rejected .game-page-cover-link:focus-visible .cover-art { filter: none; opacity: 1; }
+.game-page-lane-rejected .cover-link:is(:hover, :focus-visible) .cover-art { filter: none; opacity: 1; }
 
 .game-page-picks {
   display: grid;
@@ -218,8 +214,6 @@
 .game-page-pick h4 small { color: var(--muted); font-size: .86rem; font-weight: 400; }
 .game-page-pick p { margin-top: 6px; line-height: 1.4; }
 .game-page-pick .game-page-actions { margin-top: 10px; }
-.game-page-want.press-button { color: white; background: var(--ink); }
-.game-page-want.press-button:hover:not(:disabled) { background: var(--gold); color: var(--ink); }
 .game-page-similar-state { padding: 15px var(--game-gutter) 18px; }
 
 @media (max-width: 950px) {

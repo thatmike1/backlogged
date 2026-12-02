@@ -1,14 +1,13 @@
-export const statuses = ['backlog', 'playing', 'played', 'dropped', 'wishlist', 'skipped'] as const;
-export type Status = typeof statuses[number];
+import type { Progress, Status } from '../../../src/scale.mjs';
 
-export const statusLabel: Record<Status, string> = {
-  backlog: 'Backlog',
-  playing: 'Playing',
-  played: 'Played',
-  dropped: 'Dropped',
-  wishlist: 'Wishlist',
-  skipped: 'Never for me',
-};
+// the scale's words and types live in src/scale.mjs, shared with the server and the taste model.
+// pages import them from here; never write a status, tier or rating threshold by hand.
+export {
+  CANON_RATING, FAVORITE_RATING, RATING_MAX, RATING_MIN, RATING_STEP,
+  hasPlayed, isVibeRating, playedStatuses, progressHint, progressLabel, progressSteps,
+  statusAction, statusForProgress, statusHint, statusLabel, statuses, tierFor, tiers,
+} from '../../../src/scale.mjs';
+export type { Progress, Status, Tier, TierKey } from '../../../src/scale.mjs';
 
 export interface Game {
   igdbId: number;
@@ -25,6 +24,8 @@ export interface Game {
 export interface LibraryFields {
   status: Status;
   userRating: number | null;
+  /** how far he got; absent on entries from a server that predates the field */
+  progress: Progress | null;
   notes: string | null;
   hoursPlayed: number | null;
 }

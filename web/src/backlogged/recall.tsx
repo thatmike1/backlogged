@@ -1,29 +1,21 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
-import { action, errorMessage, releaseYear, type Entry, type Game, type LibraryFields } from './api';
+import { action, errorMessage, releaseYear, type Entry, type Game } from './api';
 import { CoverArt, CoverButton } from './cover';
+import { ignoreShortcut } from './keys';
+import { useLibrary } from './library';
+import type { BatchRequest, BatchResponse, RecallGame, Selection } from './queries';
 import { UnratedDeck } from './unrated';
+import { useTitle } from './use-title';
+import './shelf.css';
 import './recall.css';
 
-interface RecallProps {
-  entries: Entry[];
-  pending: ReadonlySet<number>;
-  onChange: (game: Game, fields: Partial<LibraryFields>) => Promise<boolean>;
+export interface RecallProps {
   onRate: (game: Game, anchor: HTMLElement) => void;
 }
 
-type Selection = { mode: 'recommended' } | { mode: 'favorites' } | { mode: 'year'; year: number } | { mode: 'genre'; genre: string };
-type RecallGame = Game & { recommendation?: { id: number; context: string | null } };
 type Answer = 'played' | 'wishlist' | 'skipped' | 'pass';
 const responseFor = { played: 'played', wishlist: 'accepted', skipped: 'rejected', pass: 'maybe_later' } as const;
-interface BatchRequest {
-  selection: Selection;
-  excludeIds: number[];
-}
-interface BatchResponse {
-  games: RecallGame[];
-  message: string | null;
-}
 type BatchResult = { request: BatchRequest } & (
   { kind: 'loaded'; batch: BatchResponse } | { kind: 'failed'; message: string }
 );
@@ -52,7 +44,7 @@ export function tierFor(score: number) {
   return tiers.find(tier => score >= tier.score)?.key ?? 'six';
 }
 
-export function TierPreview({ entries, batchIds, onRate }: Pick<RecallProps, 'entries' | 'onRate'> & { batchIds: ReadonlySet<number> }) {
+export function TierPreview({ entries, batchIds, onRate }: RecallProps & { entries: Entry[]; batchIds: ReadonlySet<number> }) {
   const rated = entries.flatMap(entry => entry.status === 'played' && entry.userRating !== null
     ? [{ ...entry, userRating: entry.userRating }]
     : []);
@@ -104,11 +96,13 @@ export function RecallHeader({ queue, children }: { queue: 'discover' | 'unrated
 }
 
 export function Recall(props: RecallProps) {
+  useTitle('Recall');
   const [params] = useSearchParams();
   return params.get('queue') === 'unrated' ? <UnratedDeck {...props} /> : <DiscoverDeck {...props} />;
 }
 
-function DiscoverDeck({ entries, pending, onChange, onRate }: RecallProps) {
+function DiscoverDeck({ onRate }: RecallProps) {
+  const { entries, byId, pending, change: onChange } = useLibrary();
   const [mode, setMode] = useState<Selection['mode']>('recommended');
   const [year, setYear] = useState('2015');
   const [genre, setGenre] = useState('');
@@ -149,7 +143,6 @@ function DiscoverDeck({ entries, pending, onChange, onRate }: RecallProps) {
   const batch = result?.kind === 'loaded' ? result.batch : undefined;
   const games = batch?.games ?? [];
   const batchIds = new Set(games.map(game => game.igdbId));
-  const byId = new Map(entries.map(entry => [entry.game.igdbId, entry]));
   const upcoming = games.filter(game => !passed.has(game.igdbId) && !byId.has(game.igdbId));
   const active = loading ? undefined : upcoming[0];
   const activeId = active?.igdbId;
@@ -220,9 +213,7 @@ function DiscoverDeck({ entries, pending, onChange, onRate }: RecallProps) {
     if (!active || locked || !shortcuts) return;
     const game = active;
     function onKey(event: KeyboardEvent) {
-      if (event.defaultPrevented || event.repeat || event.isComposing || event.altKey || event.ctrlKey || event.metaKey
-        || document.querySelector('dialog[open]')
-        || (event.target instanceof HTMLElement && (event.target.isContentEditable || event.target.closest('input, select, textarea')))) return;
+      if (ignoreShortcut(event)) return;
       const key = event.key.toLowerCase();
       if (/^[0-9]$/.test(key)) {
         const value = Number(key) || 10;

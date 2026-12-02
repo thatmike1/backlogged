@@ -1,40 +1,13 @@
 import { useEffect, useRef, useState } from 'react';
-import { action, errorMessage, releaseYear, statusLabel, type Entry, type Game, type LibraryFields, type Status } from './api';
+import { action, errorMessage, playedStatuses, releaseYear, statusLabel, type Entry, type LibraryFields, type Status } from './api';
 import { CoverArt } from './cover';
-import { RecallHeader, scores, TierPreview } from './recall';
+import { ignoreShortcut } from './keys';
+import { laterIds, putOff } from './later';
+import { useLibrary } from './library';
+import type { UnratedQueue as Queue } from './queries';
+import { RecallHeader, scores, TierPreview, type RecallProps } from './recall';
 
-interface UnratedProps {
-  entries: Entry[];
-  pending: ReadonlySet<number>;
-  onChange: (game: Game, fields: Partial<LibraryFields>) => Promise<boolean>;
-  onRate: (game: Game, anchor: HTMLElement) => void;
-}
-type Queued = Entry & { ask: 'rate' | 'clarify' };
-interface Queue { entries: Queued[]; rate: number; clarify: number }
-
-// "later" keeps a game out of this queue for a week on this browser
-const laterKey = 'backlogged.unrated.later';
-const week = 7 * 24 * 3600 * 1000;
-function laterIds(): Set<number> {
-  try {
-    const stored = JSON.parse(localStorage.getItem(laterKey) ?? '{}') as Record<string, number>;
-    return new Set(Object.entries(stored).filter(([, until]) => until > Date.now()).map(([id]) => Number(id)));
-  } catch {
-    return new Set();
-  }
-}
-function putOff(id: number) {
-  try {
-    const stored = JSON.parse(localStorage.getItem(laterKey) ?? '{}') as Record<string, number>;
-    const kept = Object.fromEntries(Object.entries(stored).filter(([, until]) => until > Date.now()));
-    localStorage.setItem(laterKey, JSON.stringify({ ...kept, [id]: Date.now() + week }));
-  } catch {
-    // private mode: later lasts for this visit only
-  }
-}
-
-// statuses that mean he played it, so a rating makes sense; the rest leave the queue without one
-const playedStatuses: readonly Status[] = ['played', 'playing', 'dropped'];
+// played statuses mean a rating makes sense; the rest leave the queue without one
 const statusChoices = [
   { status: 'played', key: 'p', label: 'Played' },
   { status: 'playing', key: 'g', label: 'Playing' },
@@ -43,7 +16,8 @@ const statusChoices = [
   { status: 'skipped', key: 'x', label: 'Never for me' },
 ] satisfies { status: Status; key: string; label: string }[];
 
-export function UnratedDeck({ entries, pending, onChange, onRate }: UnratedProps) {
+export function UnratedDeck({ onRate }: RecallProps) {
+  const { entries, byId, pending, change: onChange } = useLibrary();
   const [queue, setQueue] = useState<Queue>();
   const [failure, setFailure] = useState<string>();
   const [later, setLater] = useState(laterIds);
@@ -62,7 +36,6 @@ export function UnratedDeck({ entries, pending, onChange, onRate }: UnratedProps
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  const byId = new Map(entries.map(entry => [entry.game.igdbId, entry]));
   const live = (queue?.entries ?? []).flatMap(queued => {
     const entry = byId.get(queued.game.igdbId);
     return entry ? [{ ...entry, ask: playedStatuses.includes(entry.status) ? 'rate' as const : 'clarify' as const }] : [];
@@ -114,9 +87,7 @@ export function UnratedDeck({ entries, pending, onChange, onRate }: UnratedProps
     if (!active || locked) return;
     const entry = active;
     function onKey(event: KeyboardEvent) {
-      if (event.defaultPrevented || event.repeat || event.isComposing || event.altKey || event.ctrlKey || event.metaKey
-        || document.querySelector('dialog[open]')
-        || (event.target instanceof HTMLElement && (event.target.isContentEditable || event.target.closest('input, select, textarea')))) return;
+      if (ignoreShortcut(event)) return;
       const key = event.key.toLowerCase();
       const choice = statusChoices.find(item => item.key === key);
       if (/^[0-9]$/.test(key)) {

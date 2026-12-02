@@ -1,0 +1,226 @@
+// the shelf as one provider: every page reads entries and saves changes through these hooks,
+// and every save reports itself as one toast with Undo.
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useQuery, useQueryClient, type QueryClient, type UseQueryResult } from '@tanstack/react-query';
+import { createClient } from 'oneset/client';
+import { action, errorMessage, progressLabel, statusLabel, type Entry, type Game, type LibraryFields, type LibrarySnapshot } from './api';
+import { keys, libraryQuery } from './queries';
+import { notify } from './toast';
+
+export const libraryKey = keys.library;
+
+type Edit =
+  | { kind: 'save'; fields: Partial<LibraryFields>; expected?: Partial<LibrarySnapshot> }
+  | { kind: 'remove'; expected?: Partial<LibrarySnapshot> }
+  | { kind: 'restore'; snapshot: LibrarySnapshot };
+
+const initialFields: LibrarySnapshot = {
+  id: 0, status: 'backlog', userRating: null, progress: null, notes: null, hoursPlayed: null,
+  startedAt: null, completedAt: null, createdAt: null, updatedAt: null,
+};
+
+// progress is only sent when the entry has it, so a server without the field still accepts the call
+function snapshot(entry: Entry): LibrarySnapshot {
+  const { id, status, userRating, progress, notes, hoursPlayed, startedAt, completedAt, createdAt, updatedAt } = entry;
+  return {
+    id, status, userRating, notes, hoursPlayed, startedAt, completedAt, createdAt, updatedAt,
+    ...(progress !== undefined && { progress }),
+  } as LibrarySnapshot;
+}
+
+function changedFields(entry: Entry, fields: Partial<LibraryFields>): Partial<LibraryFields> {
+  return {
+    ...(fields.status !== undefined && { status: entry.status }),
+    ...(fields.userRating !== undefined && { userRating: entry.userRating }),
+    ...(fields.progress !== undefined && { progress: entry.progress ?? null }),
+    ...(fields.notes !== undefined && { notes: entry.notes }),
+    ...(fields.hoursPlayed !== undefined && { hoursPlayed: entry.hoursPlayed }),
+  };
+}
+
+type Phrase = (subject: string) => string;
+
+/** what a save did, in words: "Rated Hades 8.5 and moved it to Played." */
+export function describeChange(game: Game, before: Entry | undefined, fields: Partial<LibraryFields>): string {
+  const parts: Phrase[] = [];
+  const { userRating, status, progress, notes, hoursPlayed } = fields;
+  if (userRating !== undefined && userRating !== (before?.userRating ?? null)) {
+    parts.push(subject => userRating === null ? `cleared the rating on ${subject}` : `rated ${subject} ${userRating}`);
+  }
+  if (status !== undefined && status !== before?.status) {
+    parts.push(subject => status === 'skipped' ? `marked ${subject} ${statusLabel.skipped.toLowerCase()}`
+      : `${before ? 'moved' : 'added'} ${subject} to ${statusLabel[status]}`);
+  }
+  if (progress !== undefined && progress !== (before?.progress ?? null)) {
+    parts.push(subject => progress === null ? `cleared how far you got in ${subject}` : `noted “${progressLabel[progress]}” for ${subject}`);
+  }
+  if (notes !== undefined && notes !== (before?.notes ?? null)) {
+    parts.push(subject => notes === null ? `cleared the note on ${subject}` : `saved the note on ${subject}`);
+  }
+  if (hoursPlayed !== undefined && hoursPlayed !== (before?.hoursPlayed ?? null)) {
+    parts.push(subject => hoursPlayed === null ? `cleared the hours on ${subject}`
+      : `logged ${hoursPlayed} ${hoursPlayed === 1 ? 'hour' : 'hours'} on ${subject}`);
+  }
+  if (!parts.length) return `Nothing changed on ${game.name}.`;
+  const said = parts.map((phrase, index) => phrase(index === 0 ? game.name : 'it'));
+  const sentence = said.length === 1 ? said[0] : `${said.slice(0, -1).join(', ')} and ${said.at(-1)}`;
+  return `${sentence[0].toUpperCase()}${sentence.slice(1)}.`;
+}
+
+function undoneLine(game: Game, inverse: Edit) {
+  if (inverse.kind === 'restore') return `Undone: ${game.name} is back on your shelf.`;
+  if (inverse.kind === 'remove') return `Undone: ${game.name} is off your shelf again.`;
+  return `Undone: ${game.name} is back as it was.`;
+}
+
+async function save(game: Game, before: Entry | undefined, edit: Edit): Promise<{ entry?: Entry; inverse?: Edit }> {
+  const igdbId = game.igdbId;
+  if (edit.kind === 'remove') {
+    const result = await action<{ removed: boolean; snapshot?: LibrarySnapshot }>('library.remove', {
+      igdbId, expected: edit.expected ?? (before && { id: before.id }), returnSnapshot: true,
+    });
+    return { inverse: result.snapshot ? { kind: 'restore', snapshot: result.snapshot } : undefined };
+  }
+  if (edit.kind === 'restore') {
+    return { entry: await action<Entry>('library.restore', { igdbId, snapshot: edit.snapshot }) };
+  }
+  if (!before && !edit.expected) {
+    const entry = await action<Entry>('library.add', { igdbId, ...edit.fields, ifAbsent: true });
+    return { entry, inverse: { kind: 'remove', expected: snapshot(entry) } };
+  }
+  const entry = await action<Entry>('library.update', {
+    igdbId, ...edit.fields, expected: edit.expected ?? (before && { id: before.id, ...changedFields(before, edit.fields) }),
+  });
+  const inverse = before ? {
+    kind: 'save' as const,
+    fields: changedFields(before, edit.fields),
+    expected: { id: entry.id, ...changedFields(entry, edit.fields) },
+  } : undefined;
+  return { entry, inverse };
+}
+
+function invalidateAfterChange(client: QueryClient, id: number) {
+  void client.invalidateQueries({ queryKey: ['recommendations'] });
+  void client.invalidateQueries({ queryKey: keys.detail(id) });
+  void client.invalidateQueries({ queryKey: ['fit'] });
+  // decks and the compare pair are snapshots per visit: mark them stale, never refetch under him
+  void client.invalidateQueries({ queryKey: keys.recall, refetchType: 'none' });
+  void client.invalidateQueries({ queryKey: keys.compare, refetchType: 'none' });
+}
+
+export interface Library {
+  /** the library query itself, for its loading and error states */
+  query: UseQueryResult<Entry[]>;
+  entries: Entry[];
+  /** entries by IGDB id, built once per library change */
+  byId: ReadonlyMap<number, Entry>;
+  /** IGDB ids with a save in flight */
+  pending: ReadonlySet<number>;
+  /** save fields on a game (adding it when it is not on the shelf), or remove it with null; resolves to whether it saved */
+  change: (game: Game, fields: Partial<LibraryFields> | null) => Promise<boolean>;
+}
+
+function useLibraryState(): Library {
+  const client = useQueryClient();
+  const query = useQuery(libraryQuery());
+  const changing = useRef(new Set<number>());
+  const streamDirty = useRef(false);
+  const [pending, setPending] = useState<ReadonlySet<number>>(new Set());
+
+  useEffect(() => createClient({ url: window.location.origin }).onChange(change => {
+    if (change.action && !/^(library\.|recommendation\.|category\.|game\.backfill$)/.test(change.action)) return;
+    if (changing.current.size) {
+      streamDirty.current = true;
+      return;
+    }
+    void client.invalidateQueries({ queryKey: libraryKey });
+    void client.invalidateQueries({ queryKey: ['recommendations'] });
+    void client.invalidateQueries({ queryKey: ['detail'] });
+    void client.invalidateQueries({ queryKey: ['fit'] });
+  }), [client]);
+
+  const apply = useCallback(async (game: Game, edit: Edit): Promise<{ ok: boolean; inverse?: Edit }> => {
+    const id = game.igdbId;
+    const replace = (entry: Entry | undefined) => client.setQueryData<Entry[]>(libraryKey, entries => {
+      if (!entries) return undefined;
+      const index = entries.findIndex(item => item.game.igdbId === id);
+      if (index < 0) return entry ? [...entries, entry] : entries;
+      if (!entry) return entries.filter(item => item.game.igdbId !== id);
+      return entries.map((item, position) => position === index ? entry : item);
+    });
+    if (!client.getQueryData<Entry[]>(libraryKey) || changing.current.has(id)) return { ok: false };
+    changing.current.add(id);
+    setPending(new Set(changing.current));
+    try {
+      await client.cancelQueries({ queryKey: libraryKey });
+      const before = client.getQueryData<Entry[]>(libraryKey)?.find(entry => entry.game.igdbId === id);
+      const draft = edit.kind === 'save' ? { ...initialFields, ...before, ...edit.fields, game }
+        : edit.kind === 'restore' ? { ...edit.snapshot, game } : undefined;
+      replace(draft);
+      const result = await save(game, before, edit).catch(error => {
+        replace(before);
+        throw error;
+      });
+      replace(result.entry);
+      invalidateAfterChange(client, id);
+      return { ok: true, inverse: result.inverse };
+    } catch (error) {
+      streamDirty.current = true;
+      throw error;
+    } finally {
+      changing.current.delete(id);
+      setPending(new Set(changing.current));
+      if (!changing.current.size && streamDirty.current) {
+        streamDirty.current = false;
+        void client.invalidateQueries({ queryKey: libraryKey });
+      }
+    }
+  }, [client]);
+
+  const change = useCallback(async (game: Game, fields: Partial<LibraryFields> | null) => {
+    const before = client.getQueryData<Entry[]>(libraryKey)?.find(entry => entry.game.igdbId === game.igdbId);
+    const message = fields ? describeChange(game, before, fields) : `Removed ${game.name} from your shelf.`;
+    try {
+      const { ok, inverse } = await apply(game, fields ? { kind: 'save', fields } : { kind: 'remove' });
+      if (!ok) return false;
+      notify.saved(message, inverse && (async () => {
+        try {
+          return (await apply(game, inverse)).ok ? undoneLine(game, inverse) : false;
+        } catch (error) {
+          notify.error(`Couldn’t undo the change to ${game.name}. ${errorMessage(error)}`);
+          return false;
+        }
+      }));
+      return true;
+    } catch (error) {
+      notify.error(`Couldn’t ${fields ? 'save' : 'remove'} ${game.name}. ${errorMessage(error)}`);
+      return false;
+    }
+  }, [apply, client]);
+
+  const entries = useMemo(() => query.data ?? [], [query.data]);
+  const byId = useMemo(() => new Map(entries.map(entry => [entry.game.igdbId, entry])), [entries]);
+  return useMemo(() => ({ query, entries, byId, pending, change }), [query, entries, byId, pending, change]);
+}
+
+const LibraryContext = createContext<Library | null>(null);
+
+export function LibraryProvider({ children }: { children: ReactNode }) {
+  return <LibraryContext.Provider value={useLibraryState()}>{children}</LibraryContext.Provider>;
+}
+
+/** the whole library: entries, index, pending saves, change, and the query's state */
+export function useLibrary(): Library {
+  const library = useContext(LibraryContext);
+  if (!library) throw new Error('useLibrary needs a LibraryProvider above it.');
+  return library;
+}
+
+export const useEntries = () => useLibrary().entries;
+export const useLibraryIndex = () => useLibrary().byId;
+export const useEntry = (igdbId: number | undefined) => {
+  const byId = useLibraryIndex();
+  return igdbId === undefined ? undefined : byId.get(igdbId);
+};
+export const usePending = () => useLibrary().pending;
+export const useChange = () => useLibrary().change;
