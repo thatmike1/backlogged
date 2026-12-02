@@ -18,6 +18,17 @@ The first run copies `backlogged.db` to the ignored `data/backlogged.db` if need
 
 Reading and editing saved games works offline. A discovery pick still in the running server’s cache can also be saved without IGDB. For IGDB search, new games and metadata backfills, add `TWITCH_CLIENT_ID` and `TWITCH_CLIENT_SECRET` to the ignored `.env`. [Twitch setup](docs/api-setup.md#step-1-create-a-twitch-developer-account) covers registering an app and getting credentials. Backlogged keeps OAuth tokens in memory and refreshes them as needed.
 
+## Run behind a proxy
+
+Locally nothing signs in: the server and its doors answer on loopback only. To serve it from another address, such as a docker bridge behind a reverse proxy that does its own sign-in, set:
+
+- `BACKLOGGED_HOST`: the address to bind, for example `172.18.0.1`
+- `BACKLOGGED_PUBLIC_URL`: the page's public address, so its host and origin pass the doors' guard
+- `BACKLOGGED_AGENT_KEY`: agents send it as `Authorization: Bearer <key>`
+- `BACKLOGGED_PAGE_KEY`: the proxy adds it as `X-Backlogged-Page-Key` only after its own sign-in let the browser through, and strips any copy the client sent
+
+Keys are at least 32 characters. The server refuses to bind beyond loopback without one.
+
 ## CLI, HTTP and MCP
 
 All three use the same validated actions. The running server's [setup page](http://127.0.0.1:1370/setup) generates the CLI and MCP setup commands. To use the CLI directly:
