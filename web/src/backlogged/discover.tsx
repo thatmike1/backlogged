@@ -9,7 +9,7 @@ import { useLibrary } from './library';
 import { duration, ease, spring } from './motion';
 import { PickActions, ReasonSentence } from './picks';
 import { picksQuery, wildcardQuery, type Pick } from './queries';
-import { Skeleton, SkeletonText } from './skeleton';
+import { Skeleton } from './skeleton';
 import { notify } from './toast';
 import { useTitle } from './use-title';
 import './discover.css';
@@ -91,8 +91,13 @@ function PickSkeleton({ className = '' }: { className?: string }) {
     <div className="discovery-pick-body">
       <Skeleton className="skeleton-title" width="72%" height="1.15em" />
       <Skeleton className="skeleton-meta" width="42%" height=".8em" />
-      <SkeletonText className="skeleton-reasons" lines={2} />
-      <span className="skeleton-actions"><Skeleton width="8.4rem" height={34} radius={8} /><Skeleton width="6.3rem" height={34} radius={8} /></span>
+      {/* a reason is a sentence and a game chip, and the row of choices ends in a link: both wrap on a narrow screen as the real ones do */}
+      <span className="skeleton-reasons">
+        {[0, 1].map(index => <span className="skeleton-reason" key={index}><Skeleton width="15.5em" height=".9em" /><Skeleton width="9.5em" height="1.3em" radius={6} /></span>)}
+      </span>
+      <span className="skeleton-actions">
+        <Skeleton width="8.4rem" height={34} radius={8} /><Skeleton width="6.3rem" height={34} radius={8} /><Skeleton className="skeleton-played" width="4.2rem" height=".9em" />
+      </span>
     </div>
   </div>;
 }
