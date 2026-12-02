@@ -42,6 +42,8 @@ const entry = useEntry(id);  // also: useEntries(), useLibraryIndex(), usePendin
 await change(game, { userRating: 8.5, status: 'played' });  // null removes the game; resolves to whether it saved
 ```
 
+A rating panel passes a third argument, the entry it opened with (`null` when the game was not on the shelf): `change(game, fields, opened)`. The panel sends only the fields he changed from that entry, and the library guards each with its opening value, so a field changed elsewhere meanwhile is refused (`409 library_changed`, said in a toast) instead of overwritten, and a field he did not touch is never sent. After a refusal the panel keeps his draft and moves it onto the newer entry once the shelf has it, so a second Save is his deliberate choice. Callers without a panel leave `opened` off and are guarded by the cached entry, as before.
+
 Do not build `new Map(entries…)` in a page; `byId` is built once per change. Statuses, tiers, progress steps and their words come from `api.ts`, which re-exports `src/scale.mjs`. Never hard-code a status label, tier label or rating threshold.
 
 ## Links and covers: `game-link.tsx`, `cover.tsx`, `cover-row.tsx`

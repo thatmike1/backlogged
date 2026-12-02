@@ -7,7 +7,7 @@ import { laterIds, putOff } from './later';
 import { useLibrary } from './library';
 import { firstUnratedExcludes, unratedQuery } from './queries';
 import { Deck, type DeckCard, type DeckState, type LogLine, type QuickAnswer } from './recall-deck';
-import type { RatingChanges } from './rating-panel';
+import type { RatingChanges, RatingEntry } from './rating-panel';
 
 type PutOff = 'later' | 'unplayed';
 
@@ -49,11 +49,11 @@ export function UnratedDeck() {
   const landedKey = order.filter(id => byId.get(id)?.userRating != null).join(',');
   const landed = useMemo(() => new Set(landedKey ? landedKey.split(',').map(Number) : []), [landedKey]);
 
-  async function save(card: DeckCard, changes: RatingChanges) {
+  async function save(card: DeckCard, changes: RatingChanges, opened: RatingEntry | null) {
     const id = card.game.igdbId;
     if (pending.has(id)) return false;
     answer(id);
-    const saved = await change(card.game, changes);
+    const saved = await change(card.game, changes, opened);
     if (!saved) unanswer(id);
     return saved;
   }

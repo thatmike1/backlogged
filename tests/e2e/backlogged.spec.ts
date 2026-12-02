@@ -465,3 +465,73 @@ test("Compare recovers from a failed vote to the server's pair and says so", asy
   await expect.poll(() => backlogged.comparisons()).toEqual([{ left: now[0], right: now[1], outcome: "right" }]);
   expect(first).toHaveLength(2);
 });
+
+// ---------- review fixes, 2 Dec 2026 ----------
+
+/** another client changes a game, and the page has fetched the shelf again after it */
+async function changeElsewhere(page: Page, request: APIRequestContext, igdbId: number, fields: Record<string, unknown>) {
+  const refreshed = page.waitForResponse(response => response.url().endsWith("/api/actions/library.list"));
+  await expect(await request.post("/api/actions/library.update", { data: { igdbId, ...fields } })).toBeOK();
+  await refreshed;
+}
+
+test("saving only hours leaves a rating changed elsewhere meanwhile alone", async ({ page, request, backlogged }) => {
+  await page.goto("/shelf");
+  const dialog = await openRating(page, favorite.name);
+  await dialog.getByLabel("Hours").fill("3");
+  await changeElsewhere(page, request, favorite.igdbId, { userRating: 7 });
+  await dialog.getByRole("button", { name: "Save" }).click();
+  await expect(toast(page, `Logged 3 hours on ${favorite.name}.`)).toBeVisible();
+  expect(backlogged.entry(favorite.igdbId)).toMatchObject({ userRating: 7, hoursPlayed: 3, notes: "Original test note" });
+});
+
+test("a rating he changed that was also changed elsewhere is refused, his draft comes back, and a second Save is his", async ({ page, request, backlogged }) => {
+  await page.goto("/shelf");
+  const dialog = await openRating(page, favorite.name);
+  await page.keyboard.press("8");
+  await changeElsewhere(page, request, favorite.igdbId, { userRating: 7, notes: "From the phone" });
+  await dialog.getByRole("button", { name: "Save" }).click();
+  await expect(toast(page, `${favorite.name} changed somewhere else while you had it open, so nothing was saved.`)).toBeVisible();
+  expect(backlogged.entry(favorite.igdbId)).toMatchObject({ userRating: 7, notes: "From the phone" });
+  // the popover comes back with his rating, and the note he never touched shows what the other client saved
+  const reopened = page.getByRole("dialog", { name: `Rate ${favorite.name}` });
+  // the closed one leaves first
+  await expect(reopened).toHaveCount(1);
+  await expect(reopened.getByRole("slider")).toHaveAttribute("aria-valuenow", "8");
+  await expect(reopened.getByRole("textbox", { name: "Notes" })).toHaveValue("From the phone");
+  await reopened.getByRole("button", { name: "Save" }).click();
+  await expect(toast(page, `Rated ${favorite.name} 8.`)).toBeVisible();
+  expect(backlogged.entry(favorite.igdbId)).toMatchObject({ userRating: 8, notes: "From the phone" });
+});
+
+test("the Recall panel sends only what he edited and keeps a refused draft for a second Save", async ({ page, request, backlogged }) => {
+  await addGame(request, prism.igdbId, { status: "played", hoursPlayed: 2 });
+  await page.goto("/recall?queue=unrated");
+  await expect(page.getByRole("heading", { name: prism.name, exact: true })).toBeVisible();
+  const notes = page.getByRole("textbox", { name: "Notes" });
+  await notes.fill("tight shooting");
+  // hours he never touched, changed by another client: kept
+  await changeElsewhere(page, request, prism.igdbId, { hoursPlayed: 5 });
+  // the note he did edit, changed by another client too: refused
+  await changeElsewhere(page, request, prism.igdbId, { notes: "phone note" });
+  await page.getByRole("button", { name: "Save" }).click();
+  await expect(toast(page, `${prism.name} changed somewhere else while you had it open`)).toBeVisible();
+  expect(backlogged.entry(prism.igdbId)).toMatchObject({ notes: "phone note", hoursPlayed: 5 });
+  await expect(page.getByRole("heading", { name: prism.name, exact: true })).toBeVisible();
+  await expect(notes).toHaveValue("tight shooting");
+  await expect(page.getByLabel("Hours")).toHaveValue("5");
+  await page.getByRole("button", { name: "Save" }).click();
+  await expect(toast(page, `Saved the note on ${prism.name}.`)).toBeVisible();
+  expect(backlogged.entry(prism.igdbId)).toMatchObject({ notes: "tight shooting", hoursPlayed: 5, userRating: null });
+});
+
+test("a Recall quick answer saves its own field and leaves a note changed elsewhere alone", async ({ page, request, backlogged }) => {
+  const [backlogGame] = recallGames;
+  await addGame(request, backlogGame.igdbId, { status: "backlog" });
+  await page.goto("/recall?queue=unrated");
+  await expect(page.getByRole("heading", { name: backlogGame.name, exact: true })).toBeVisible();
+  await changeElsewhere(page, request, backlogGame.igdbId, { notes: "maybe someday" });
+  await page.keyboard.press("x");
+  await expect(toast(page, `Marked ${backlogGame.name} not for me.`)).toBeVisible();
+  expect(backlogged.entry(backlogGame.igdbId)).toMatchObject({ status: "skipped", notes: "maybe someday" });
+});

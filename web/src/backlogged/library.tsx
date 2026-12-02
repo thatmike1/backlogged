@@ -3,14 +3,20 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useQuery, useQueryClient, type QueryClient, type UseQueryResult } from '@tanstack/react-query';
 import { createClient } from 'oneset/client';
-import { action, errorMessage, progressLabel, statusLabel, type Entry, type Game, type LibraryFields, type LibrarySnapshot } from './api';
+import {
+  action, errorMessage, failureCode, progressLabel, statusLabel, type Entry, type EntryFields, type Game, type LibraryFields, type LibrarySnapshot,
+} from './api';
 import { keys, libraryQuery } from './queries';
 import { notify } from './toast';
 
 export const libraryKey = keys.library;
 
 type Edit =
-  | { kind: 'save'; fields: Partial<LibraryFields>; expected?: Partial<LibrarySnapshot> }
+  /**
+   * `opened` is the entry a panel opened with: the guard is its values for the fields sent, never the newer cache,
+   * so a field changed elsewhere meanwhile is refused instead of overwritten. null: the game was not on the shelf
+   */
+  | { kind: 'save'; fields: Partial<LibraryFields>; expected?: Partial<LibrarySnapshot>; opened?: EntryFields | null }
   | { kind: 'remove'; expected?: Partial<LibrarySnapshot> }
   | { kind: 'restore'; snapshot: LibrarySnapshot };
 
@@ -28,7 +34,7 @@ function snapshot(entry: Entry): LibrarySnapshot {
   } as LibrarySnapshot;
 }
 
-function changedFields(entry: Entry, fields: Partial<LibraryFields>): Partial<LibraryFields> {
+function changedFields(entry: EntryFields, fields: Partial<LibraryFields>): Partial<LibraryFields> {
   return {
     ...(fields.status !== undefined && { status: entry.status }),
     ...(fields.userRating !== undefined && { userRating: entry.userRating }),
@@ -41,7 +47,7 @@ function changedFields(entry: Entry, fields: Partial<LibraryFields>): Partial<Li
 type Phrase = (subject: string) => string;
 
 /** what a save did, in words: "Rated Hades 8.5 and moved it to Played." */
-export function describeChange(game: Game, before: Entry | undefined, fields: Partial<LibraryFields>): string {
+export function describeChange(game: Game, before: EntryFields | undefined, fields: Partial<LibraryFields>): string {
   const parts: Phrase[] = [];
   const { userRating, status, progress, notes, hoursPlayed } = fields;
   if (userRating !== undefined && userRating !== (before?.userRating ?? null)) {
@@ -84,16 +90,19 @@ async function save(game: Game, before: Entry | undefined, edit: Edit): Promise<
   if (edit.kind === 'restore') {
     return { entry: await action<Entry>('library.restore', { igdbId, snapshot: edit.snapshot }) };
   }
-  if (!before && !edit.expected) {
+  // the entry the change was made against: what the panel opened with, else the cache
+  const base = edit.opened === undefined ? before : edit.opened ?? undefined;
+  if (edit.opened === null || (!before && !edit.expected && edit.opened === undefined)) {
     const entry = await action<Entry>('library.add', { igdbId, ...edit.fields, ifAbsent: true });
     return { entry, inverse: { kind: 'remove', expected: snapshot(entry) } };
   }
+  const id = base?.id ?? before?.id;
   const entry = await action<Entry>('library.update', {
-    igdbId, ...edit.fields, expected: edit.expected ?? (before && { id: before.id, ...changedFields(before, edit.fields) }),
+    igdbId, ...edit.fields, expected: edit.expected ?? (base && { ...(id !== undefined && { id }), ...changedFields(base, edit.fields) }),
   });
-  const inverse = before ? {
+  const inverse = base ? {
     kind: 'save' as const,
-    fields: changedFields(before, edit.fields),
+    fields: changedFields(base, edit.fields),
     expected: { id: entry.id, ...changedFields(entry, edit.fields) },
   } : undefined;
   return { entry, inverse };
@@ -116,8 +125,12 @@ export interface Library {
   byId: ReadonlyMap<number, Entry>;
   /** IGDB ids with a save in flight */
   pending: ReadonlySet<number>;
-  /** save fields on a game (adding it when it is not on the shelf), or remove it with null; resolves to whether it saved */
-  change: (game: Game, fields: Partial<LibraryFields> | null) => Promise<boolean>;
+  /**
+   * save fields on a game (adding it when it is not on the shelf), or remove it with null; resolves to whether it
+   * saved. `opened` is the entry a rating panel opened with (null: not on the shelf then); the save is refused when
+   * a field it sends changed elsewhere since, and the shelf is refreshed before this resolves
+   */
+  change: (game: Game, fields: Partial<LibraryFields> | null, opened?: EntryFields | null) => Promise<boolean>;
 }
 
 function useLibraryState(): Library {
@@ -177,11 +190,11 @@ function useLibraryState(): Library {
     }
   }, [client]);
 
-  const change = useCallback(async (game: Game, fields: Partial<LibraryFields> | null) => {
+  const change = useCallback(async (game: Game, fields: Partial<LibraryFields> | null, opened?: EntryFields | null) => {
     const before = client.getQueryData<Entry[]>(libraryKey)?.find(entry => entry.game.igdbId === game.igdbId);
-    const message = fields ? describeChange(game, before, fields) : `Removed ${game.name} from your shelf.`;
+    const message = fields ? describeChange(game, opened === undefined ? before : opened ?? undefined, fields) : `Removed ${game.name} from your shelf.`;
     try {
-      const { ok, inverse } = await apply(game, fields ? { kind: 'save', fields } : { kind: 'remove' });
+      const { ok, inverse } = await apply(game, fields ? { kind: 'save', fields, opened } : { kind: 'remove' });
       if (!ok) return false;
       notify.saved(message, inverse && (async () => {
         try {
@@ -193,6 +206,12 @@ function useLibraryState(): Library {
       }));
       return true;
     } catch (error) {
+      if (failureCode(error) === 'library_changed' && fields) {
+        notify.error(`${game.name} changed somewhere else while you had it open, so nothing was saved. Your draft is kept: check it and save again.`);
+        // the caller keeps his draft against the newer entry, so have it in the cache before answering
+        await client.refetchQueries({ queryKey: libraryKey }).catch(() => undefined);
+        return false;
+      }
       notify.error(`Couldn’t ${fields ? 'save' : 'remove'} ${game.name}. ${errorMessage(error)}`);
       return false;
     }
