@@ -15,17 +15,18 @@ import { useTitle } from './use-title';
 import './compare.css';
 
 /** how long a new pair is on screen before an answer counts for it: long enough to have been seen */
-const settle = 90;
+const settle = 150;
 
 // the swap: the picked card answers the click and lifts away, the other drops back, the next pair rises in
 const side: Variants = {
   enter: (exit: Exit) => exit === 'undo' ? { opacity: 0, x: -28 } : exit === 'reset' ? { opacity: 0, scale: 0.97 } : { opacity: 0, y: 14, scale: 0.98 },
-  shown: { opacity: 1, x: 0, y: 0, scale: 1, transition: { duration: duration.enter, ease: ease.out, delay: 0.05 } },
+  shown: { opacity: 1, x: 0, y: 0, scale: 1, transition: { duration: duration.enter, ease: ease.out, delay: 0.1 } },
 };
 const leave = (self: 'left' | 'right') => (exit: Exit) => {
-  const fast = { duration: 0.14, ease: ease.out };
+  const fast = { duration: 0.12, ease: ease.out };
   if (exit === self) {
-    return { opacity: [1, 1, 0], scale: [1, 1.035, 1.01], y: [0, -6, -14], backgroundColor: 'var(--gold)', transition: { duration: 0.2, times: [0, 0.4, 1], ease: ease.out } };
+    // the gold is --gold in style.css; Motion cannot animate to a CSS variable
+    return { opacity: [1, 1, 0], scale: [1, 1.035, 1.02], y: [0, -6, -12], backgroundColor: '#ffe0a3', transition: { duration: 0.18, times: [0, 0.45, 1], ease: ease.out } };
   }
   if (exit === 'left' || exit === 'right') return { opacity: 0, scale: 0.96, y: 8, transition: fast };
   if (exit === 'undo') return { opacity: 0, x: 28, transition: fast };
@@ -37,7 +38,7 @@ const sideVariants = {
 };
 const vsVariants: Variants = {
   enter: { opacity: 0 },
-  shown: { opacity: 1, transition: { duration: duration.enter, ease: ease.out, delay: 0.05 } },
+  shown: { opacity: 1, transition: { duration: duration.enter, ease: ease.out, delay: 0.1 } },
   leave: { opacity: 0, transition: { duration: 0.1 } },
 };
 
