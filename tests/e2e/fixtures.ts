@@ -92,6 +92,8 @@ type Backlogged = {
   stopLookups: () => void;
   addRelatedFixtures: (count: number) => void;
   entry: (igdbId: number) => ReturnType<typeof getLibrary>[number] | undefined;
+  /** Compare's vote history, oldest first, by IGDB id */
+  comparisons: () => { left: number; right: number; outcome: string }[];
 };
 
 export const test = base.extend<{ backlogged: Backlogged }>({
@@ -109,6 +111,10 @@ export const test = base.extend<{ backlogged: Backlogged }>({
         stopLookups,
         addRelatedFixtures,
         entry: (igdbId) => getLibrary(store).find(({ game }) => game.igdbId === igdbId),
+        comparisons: () => store.prepare(`
+          SELECT l.igdb_id AS left, r.igdb_id AS right, c.outcome FROM comparisons c
+          JOIN games l ON l.id = c.left_game_id JOIN games r ON r.id = c.right_game_id ORDER BY c.id
+        `).all() as { left: number; right: number; outcome: string }[],
       });
     } finally {
       if (server.listening) {

@@ -310,3 +310,97 @@ test("Discover preserves API order and discloses a negative match honestly", asy
   await expect(conflicted.getByText("Some of your ratings point against this pick.")).toBeVisible();
   await expect(conflicted.getByRole("link", { name: `${prism.name}, your rating 1 out of 10` })).toBeVisible();
 });
+
+// ---------- Compare ----------
+
+const compareGames = new Map<string, number>([[favorite.name, favorite.igdbId],
+  ...Array.from({ length: 8 }, (_, index) => [`Saved studio game ${index + 1}`, 600 + index] as [string, number])]);
+
+/** the pair Compare is asking about once the swap has settled and it takes an answer, as IGDB ids */
+async function comparePair(page: Page) {
+  await expect(page.locator(".compare-ring")).toHaveCount(1);
+  await expect(page.locator(".compare-ring-slot[data-answerable]")).toHaveCount(1);
+  const names = await page.locator(".compare-ring .compare-name").allTextContents();
+  return names.map(name => compareGames.get(name)!) as [number, number];
+}
+
+/** waits for a pair other than `previous` to be on screen and answerable */
+async function nextComparePair(page: Page, previous: [number, number]) {
+  await expect.poll(async () => (await comparePair(page)).join()).not.toBe(previous.join());
+  return comparePair(page);
+}
+
+test("Compare shows the next pair at once and posts the vote behind it", async ({ page, backlogged }) => {
+  backlogged.addRelatedFixtures(6);
+  let release!: () => void;
+  const held = new Promise<void>(resolve => { release = resolve; });
+  let posted = 0;
+  await page.route("**/api/actions/comparison.vote", async route => { posted += 1; await held; await route.continue(); });
+  await page.goto("/compare");
+  const first = await comparePair(page);
+  await page.keyboard.press("ArrowLeft");
+  // the next pair is up while the vote is still on its way
+  const second = await nextComparePair(page, first);
+  expect(posted).toBe(1);
+  expect(backlogged.comparisons()).toEqual([]);
+  release();
+  await expect.poll(() => backlogged.comparisons()).toEqual([{ left: first[0], right: first[1], outcome: "left" }]);
+  await expect(page.getByText(/^1 vote across 7 games you’ve played and rated/)).toBeVisible();
+  expect(await comparePair(page)).toEqual(second);
+});
+
+test("Compare posts rapid votes in order and once each", async ({ page, backlogged }) => {
+  backlogged.addRelatedFixtures(7);
+  // a slow server: each answer outruns the reply that carries the next look-ahead
+  await page.route("**/api/actions/comparison.vote", async route => {
+    await new Promise(resolve => setTimeout(resolve, 350));
+    await route.continue();
+  });
+  await page.goto("/compare");
+  const answers: { left: number; right: number; outcome: string }[] = [];
+  let pair = await comparePair(page);
+  for (const [key, outcome] of [["ArrowLeft", "left"], ["ArrowRight", "right"], ["ArrowDown", "equal"], ["s", "skip"], ["ArrowLeft", "left"], ["ArrowRight", "right"]] as const) {
+    // a double press counts once: the second lands on a pair he has not seen yet, or while the first is held
+    await page.keyboard.press(key);
+    await page.keyboard.press(key);
+    answers.push({ left: pair[0], right: pair[1], outcome });
+    pair = await nextComparePair(page, pair);
+  }
+  await expect.poll(() => backlogged.comparisons()).toEqual(answers);
+  await expect(page.getByText(/^5 votes across 8 games you’ve played and rated, 1 skipped/)).toBeVisible();
+});
+
+test("Compare undo brings the answered pair back and takes the vote off the server", async ({ page, backlogged }) => {
+  backlogged.addRelatedFixtures(6);
+  await page.goto("/compare");
+  const first = await comparePair(page);
+  await page.getByRole("button", { name: /was better$/ }).first().click();
+  await nextComparePair(page, first);
+  await expect(page.getByRole("button", { name: /^Add a note on / })).toBeVisible();
+  await page.keyboard.press("u");
+  await expect(toast(page, "Took back:")).toBeVisible();
+  expect(await nextComparePair(page, [0, 0])).toEqual(first);
+  await expect.poll(() => backlogged.comparisons()).toEqual([]);
+  // the pair can be answered again straight away, and that answer counts
+  await page.keyboard.press("ArrowRight");
+  await nextComparePair(page, first);
+  await expect.poll(() => backlogged.comparisons()).toEqual([{ left: first[0], right: first[1], outcome: "right" }]);
+});
+
+test("Compare recovers from a failed vote to the server's pair and says so", async ({ page, backlogged }) => {
+  backlogged.addRelatedFixtures(6);
+  await page.route("**/api/actions/comparison.vote",
+    route => route.fulfill({ status: 500, json: { error: { message: "Synthetic outage" } } }), { times: 1 });
+  await page.goto("/compare");
+  const first = await comparePair(page);
+  await page.keyboard.press("ArrowLeft");
+  await expect(toast(page, "Couldn’t record")).toContainText("Synthetic outage");
+  expect(backlogged.comparisons()).toEqual([]);
+  await expect(page.getByText(/^0 votes across 7 games/)).toBeVisible();
+  // the deck is back on the server's word and votes again
+  const now = await comparePair(page);
+  await page.keyboard.press("ArrowRight");
+  await nextComparePair(page, now);
+  await expect.poll(() => backlogged.comparisons()).toEqual([{ left: now[0], right: now[1], outcome: "right" }]);
+  expect(first).toHaveLength(2);
+});
