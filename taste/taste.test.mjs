@@ -186,3 +186,15 @@ test('an exploratory wildcard favors another franchise over a direct sequel to a
   const noFranchise = [{ ...sequel, franchises: [] }, other];
   assert.equal(rankGames(model, noFranchise, { limit: 0, maxPerFranchise: 2 }).wildcard.id, 3);
 });
+
+test('drifting off is neutral: a drifted game counts by its rating even when filed as dropped', () => {
+  const training = game(1, 'Sunken Orchard', { franchises: ['Riverglass'] });
+  const candidate = game(2, 'Riverglass Spring', { franchises: ['Riverglass'] });
+  const score = (status, rating, progress) =>
+    rankGames(fitTaste([{ game: training, status, userRating: rating, progress }]), [candidate]).ranked[0].tasteScore;
+  assert.equal(score('dropped', 8, 'drifted'), score('played', 8));
+  assert.ok(score('dropped', 8, 'drifted') > 0);
+  assert.equal(score('dropped', null, 'drifted'), 0);
+  // dropping because it wasn't fun still counts against it
+  assert.ok(score('dropped', 8, 'abandoned') < 0);
+});

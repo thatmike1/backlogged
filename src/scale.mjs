@@ -82,14 +82,17 @@ export const progressLabel = {
 export const progressHint = {
   tried: 'Played a little',
   abandoned: 'Stopped because it wasn’t fun',
-  drifted: 'Stopped for no real reason, would go back',
+  drifted: 'Stopped for no real reason, would go back; stays in Played',
   finished: 'Saw it through',
   replayed: 'The highest praise',
 };
 
-/** the status that goes with a step, given the status the game has now */
+/**
+ * the status that goes with a step, given the status the game has now. drifting off is not dropping: he would
+ * happily go back, so it files the game as played, where the taste model reads only its rating (3 Dec 2026)
+ */
 export function statusForProgress(progress, status) {
-  if (progress === 'abandoned' || progress === 'drifted') return 'dropped';
-  if (progress === 'finished' || progress === 'replayed') return 'played';
+  if (progress === 'abandoned') return 'dropped';
+  if (progress === 'drifted' || progress === 'finished' || progress === 'replayed') return 'played';
   return status && hasPlayed(status) ? status : 'played';
 }

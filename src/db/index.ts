@@ -99,8 +99,20 @@ export function migrateSchema(db: DatabaseSync, hooks: { checked?: () => void } 
       if (!columns.some(({ name }) => name === column)) db.exec(`ALTER TABLE ${table} ADD COLUMN ${definition}`);
     }
     if (born) markBornShifted(db);
+    driftedNotDropped(db);
     return born;
   });
+}
+
+/**
+ * "drifted off" used to file a game as dropped, which the taste model reads as mildly negative; since 3 Dec 2026 it
+ * files it as played. this moves the games marked that way before, once: a dropped status he picks by hand
+ * afterwards stays. like the rating shift it leaves updated_at alone, since the rule moved, not the game
+ */
+function driftedNotDropped(db: DatabaseSync) {
+  const first = db.prepare("INSERT OR IGNORE INTO migrations (name, state) VALUES ('drifted-not-dropped', 'applied')").run();
+  if (first.changes === 0) return;
+  db.prepare("UPDATE library SET status = 'played' WHERE status = 'dropped' AND progress = 'drifted'").run();
 }
 
 /**

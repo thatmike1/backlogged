@@ -29,6 +29,8 @@ export interface TasteEntry {
   game: TasteGame;
   status: TasteStatus;
   userRating?: number | null;
+  /** how far he got; "drifted" makes a dropped game count by its rating alone */
+  progress?: string | null;
 }
 
 export interface TasteReason {

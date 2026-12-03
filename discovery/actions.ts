@@ -178,11 +178,12 @@ export function createDiscovery(store: DatabaseSync, fetchGames = catalogQuery) 
     };
   }
 
-  function withPublicMetadata({ game, userRating, status }: LibraryEntryWithGame) {
+  function withPublicMetadata({ game, userRating, status, progress }: LibraryEntryWithGame) {
     return {
       game: hasConnections(game) ? publicFromDb(game) : catalog.find(game.igdbId) ?? publicFromDb(game),
       userRating,
       status,
+      progress,
     };
   }
 

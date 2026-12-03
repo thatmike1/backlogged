@@ -7,7 +7,7 @@ import { test } from "node:test";
 import { ActionError, defineAction } from "oneset";
 import { z } from "zod";
 import { createBackloggedRegistry } from "./actions.js";
-import { getDb, upsertGame } from "./db/index.js";
+import { addToLibrary, getDb, getLibrary, migrateSchema, upsertGame } from "./db/index.js";
 import { emptyMetadata, type GameData } from "./types/index.js";
 
 const game: GameData = {
@@ -218,4 +218,22 @@ test("opening a pre-metadata database makes a readable backup and rejects the se
     migrated.prepare("SELECT game_id, status, user_rating, notes, hours_played FROM library ORDER BY id").all(),
     backup.prepare("SELECT game_id, status, user_rating, notes, hours_played FROM library ORDER BY id").all(),
   );
+});
+
+test("a game marked drifted off but filed as dropped moves to played once, and a later hand-picked dropped stays", (t) => {
+  const store = getDb(":memory:");
+  t.after(() => store.close());
+  const drifted = addToLibrary(store, upsertGame(store, game), "dropped", { userRating: 8, progress: "drifted" });
+  const other = { ...game, igdbId: 124, slug: "other" };
+  addToLibrary(store, upsertGame(store, other), "dropped", { userRating: 4, progress: "abandoned" });
+  // a database from before the change: the migration has not run
+  store.prepare("DELETE FROM migrations WHERE name = 'drifted-not-dropped'").run();
+  migrateSchema(store);
+  const statuses = () => Object.fromEntries(getLibrary(store).map((entry) => [entry.game.igdbId, entry.status]));
+  assert.deepEqual(statuses(), { 123: "played", 124: "dropped" });
+  assert.equal(getLibrary(store).find((entry) => entry.id === drifted)?.userRating, 8);
+  // it runs once: a dropped status he picks by hand afterwards is his to keep
+  store.prepare("UPDATE library SET status = 'dropped' WHERE id = ?").run(drifted);
+  migrateSchema(store);
+  assert.equal(statuses()[123], "dropped");
 });

@@ -60,7 +60,9 @@ function describe(game) {
   };
 }
 
-function signalOf(status, userRating) {
+function signalOf(status, userRating, progress) {
+  // drifting off is neutral: a drifted game filed as dropped counts like a played one, by its rating alone
+  if (status === 'dropped' && progress === 'drifted') status = 'played';
   const rating = Number.isFinite(userRating) && userRating >= RATING_MIN && userRating <= RATING_MAX ? userRating : null;
   switch (status) {
     case 'played':
@@ -147,7 +149,7 @@ export function fitTaste(library) {
   const wordFrequency = new Map();
   const examples = [];
   for (const [id, row] of [...rows].sort(([a], [b]) => a - b)) {
-    const signal = signalOf(row.status, row.userRating);
+    const signal = signalOf(row.status, row.userRating, row.progress);
     if (signal === null) continue;
     const description = describe(row.game);
     for (const [kind, names] of Object.entries(description.named)) addDocument(namedFrequency[kind], names.keys());
