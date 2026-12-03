@@ -25,7 +25,8 @@
     "shots": "node docs/run/shoot.mjs",
     "eval:taste:robust": "node taste/robustness.mjs",
     "eval:taste:probe": "node taste/linear-probe.mjs",
-    "db:accounts": "tsx scripts/accounts-db.ts"
+    "db:accounts": "tsx scripts/accounts-db.ts",
+    "demo": "npm run build && tsx server/demo.ts"
   },
   "dependencies": {
     "@simplewebauthn/server": "14.0.2",
