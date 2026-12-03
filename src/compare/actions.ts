@@ -21,7 +21,7 @@ const pairKey = (a: number, b: number) => (a < b ? `${a}:${b}` : `${b}:${a}`);
  */
 export function createComparison(store: DatabaseSync, random: () => number = Math.random, owner?: number): readonly BackloggedAction[] {
   function rated() {
-    return db.getLibrary(store, undefined, undefined, owner).flatMap((entry) => entry.userRating === null || !hasPlayed(entry.status) ? [] : [entry]);
+    return db.getLibrary(store, { owner }).flatMap((entry) => entry.userRating === null || !hasPlayed(entry.status) ? [] : [entry]);
   }
 
   // votes are stored by internal game id and read back by IGDB id, the id every client uses

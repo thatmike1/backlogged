@@ -3,12 +3,12 @@ import { request } from "node:http";
 import type { AddressInfo } from "node:net";
 import { after, before, test } from "node:test";
 import { getDb } from "../src/db/index.js";
-import { accessFromEnv, createBackloggedServer } from "./app.js";
+import { accessFromEnv, createLegacyServer } from "../tests/legacy-server.js";
 
 const agentKey = "a".repeat(40);
 const pageKey = "p".repeat(40);
 const store = getDb(":memory:");
-const server = createBackloggedServer(store, {
+const server = createLegacyServer(store, {
   access: { publicUrl: "https://games.example.test", agentKey, pageKey },
 });
 let base = "";

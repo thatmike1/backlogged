@@ -44,9 +44,11 @@ function forClient({ metadata, ...game }: GameData) {
 
 export function createBackloggedRegistry(
   store: DatabaseSync,
-  { extend, source = igdb, cachedGame, owner }: {
+  { extend, source = igdb, cachedGame, owner, catalogOnly, beforeAction }: {
     cachedGame?: (id: number) => GameData | undefined;
     owner?: number;
+    catalogOnly?: boolean;
+    beforeAction?: (action: BackloggedAction) => void;
     extend?: (store: DatabaseSync) => readonly BackloggedAction[];
     source?: MetadataSource;
   } = {},
@@ -60,7 +62,7 @@ export function createBackloggedRegistry(
   }
 
   function libraryEntry(gameId: number) {
-    const [entry] = db.getLibrary(store, undefined, gameId, owner);
+    const [entry] = db.getLibrary(store, { gameId, owner });
     if (!entry) throw new ActionError(404, "not_in_library", "Game is not in the library.");
     return entry;
   }
@@ -81,7 +83,7 @@ export function createBackloggedRegistry(
         categories: z.array(query).max(30).optional(),
         search: query.optional(),
       }),
-      run: (filters) => db.getLibrary(store, filters, owner),
+      run: (filters) => db.getLibrary(store, { filters, owner }),
     }),
     defineAction({
       name: "library.add",
@@ -219,6 +221,10 @@ export function createBackloggedRegistry(
         limit: pageSize,
       }),
       run: async ({ type, genre, limit }) => {
+        if (catalogOnly) return db.searchGames(store, "")
+          .filter(game => !genre || game.genres.some(value => value.toLowerCase() === genre.toLowerCase()))
+          .sort((a, b) => type === "recent" ? (b.releaseDate ?? 0) - (a.releaseDate ?? 0) : (b.rating ?? 0) - (a.rating ?? 0))
+          .slice(0, limit).map(forClient);
         if (genre) return (await igdb.getGamesByGenre(genre, limit)).map(forClient);
         const discover = type === "recent" ? igdb.getRecentGames : igdb.getPopularGames;
         return (await discover(limit)).map(forClient);
@@ -241,7 +247,7 @@ export function createBackloggedRegistry(
       run: async ({ igdbId: gameId }) => {
         const game = await findGame(gameId);
         return "id" in game
-          ? { game, library: db.getLibrary(store, undefined, game.id, owner)[0] ?? null }
+          ? { game, library: db.getLibrary(store, { gameId: game.id, owner })[0] ?? null }
           : { game: forClient(game), library: null };
       },
     }),
@@ -310,5 +316,5 @@ export function createBackloggedRegistry(
       run: ({ limit }) => db.getRecentRecommendations(store, limit, owner),
     }),
     ...(extend?.(store) ?? []),
-  ]);
+  ].filter(action => owner === undefined || action.name !== "game.backfill"), { allow: beforeAction });
 }

@@ -171,7 +171,7 @@ test("the unrated deck rates a backlog game as played and puts a game off for la
   await expect(page.getByRole("heading", { name: prism.name, exact: true })).toBeVisible();
   await page.keyboard.press("l");
   await expect(page.getByRole("heading", { name: backlogGame.name, exact: true })).toBeVisible();
-  expect(await page.evaluate(() => localStorage.getItem("backlogged.unrated.later"))).toContain(String(prism.igdbId));
+  expect(await page.evaluate(() => localStorage.getItem("backlogged.unrated.later"))).toBeNull();
 
   await page.keyboard.press("7");
   // a rating on a backlog game means he played it, so it is not a vibe rating
@@ -227,7 +227,7 @@ test("undoing shelf removal restores the original ID, rating, notes and exact da
 
 test("the generated oneset CLI adds and rates a game on an already-open shelf via SSE", async ({ page, request, backlogged }, testInfo) => {
   const stream = page.waitForResponse((response) =>
-    response.url().endsWith("/api/actions/stream") &&
+    new URL(response.url()).pathname === "/api/actions/stream" &&
     response.ok() &&
     response.headers()["content-type"]?.startsWith("text/event-stream") === true,
   );

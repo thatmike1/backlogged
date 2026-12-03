@@ -64,6 +64,7 @@ export function getDb(path = process.env.BACKLOGGED_DB ?? DB_PATH): DatabaseSync
   try {
     db.exec("PRAGMA busy_timeout = 5000");
     const hasTable = (name: string) => db.prepare("SELECT 1 FROM sqlite_schema WHERE name = ?").get(name) !== undefined;
+    if (hasTable("accounts")) throw new Error("Open an accounts database through the account server.");
     if (hasTable("games") && !hasTable("game_metadata") && filename !== ":memory:") {
       const backup = filename.replace(/\.db$/, "") + `.pre-metadata-${randomUUID()}.db`;
       // sqlite copies committed pages from both the main file and any journal.
@@ -416,9 +417,7 @@ export function getLibraryEntry(
  */
 export function getLibrary(
   db: DatabaseSync,
-  filters?: LibraryFilters,
-  gameId?: number,
-  owner?: number,
+  { filters, gameId, owner }: { filters?: LibraryFilters; gameId?: number; owner?: number } = {},
 ): LibraryEntryWithGame[] {
   let query = `
     SELECT g.*, l.*, g.id AS game_row_id,

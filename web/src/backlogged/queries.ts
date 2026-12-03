@@ -106,8 +106,6 @@ export const keys = {
   search: (query: string) => ['search', query] as const,
 };
 
-/** query roots kept in IndexedDB across reloads (see persist.ts) */
-export const persistedRoots: ReadonlySet<string> = new Set(['library', 'recommendations']);
 
 // ---------- options ----------
 

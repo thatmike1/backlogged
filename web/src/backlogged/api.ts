@@ -1,3 +1,4 @@
+import { leave, sessionHeaders } from './session';
 import type { Progress, Status } from '../../../src/scale.mjs';
 
 // the scale's words and types live in src/scale.mjs, shared with the server and the taste model.
@@ -59,10 +60,12 @@ export type EntryFields = Pick<Entry, 'status' | 'userRating' | 'notes' | 'hours
 export async function action<Result>(name: string, input: object = {}, signal?: AbortSignal): Promise<Result> {
   const response = await fetch(`/api/actions/${name}`, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers: { 'Content-Type': 'application/json', ...sessionHeaders() },
+    cache: 'no-store',
     body: JSON.stringify(input),
     signal,
   });
+  if (response.status === 401) leave();
   const data = await response.json().catch(() => null);
   if (!response.ok || !data || !('result' in data)) {
     throw new ActionFailure(data?.error?.message ?? 'Backlogged could not reach its local server.', response.status, data?.error?.code);

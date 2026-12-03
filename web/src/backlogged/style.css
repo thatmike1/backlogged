@@ -14,8 +14,8 @@
   --focus: #6d3db3;
   --ink-hover: #422e5e;
   --logo-red: #bd3122;
-  --display: DynaPuff, 'Arial Rounded MT Bold', sans-serif;
-  --text: 'Bricolage Grotesque', system-ui, sans-serif;
+  --display: 'DynaPuff Variable', 'Arial Rounded MT Bold', sans-serif;
+  --text: 'Bricolage Grotesque Variable', system-ui, sans-serif;
 
   /* motion: CSS transitions do hover and press, Motion (motion/react) does layout; motion.ts mirrors these */
   --ease-out: cubic-bezier(0.23, 1, 0.32, 1);

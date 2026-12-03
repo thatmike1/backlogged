@@ -1,0 +1,9 @@
+{
+  "name": "Backlogged",
+  "short_name": "Backlogged",
+  "start_url": "/",
+  "display": "standalone",
+  "theme_color": "#f9f6fc",
+  "background_color": "#f9f6fc",
+  "icons": [{ "src": "/backlogged.svg", "sizes": "any", "type": "image/svg+xml" }]
+}

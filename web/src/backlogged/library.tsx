@@ -6,8 +6,9 @@ import { createClient } from 'oneset/client';
 import {
   action, errorMessage, failureCode, progressLabel, statusLabel, type Entry, type EntryFields, type Game, type LibraryFields, type LibrarySnapshot,
 } from './api';
-import { keys, libraryQuery } from './queries';
+import { compareNextQuery, keys, libraryQuery } from './queries';
 import { notify } from './toast';
+import { SessionEvents } from './session';
 
 export const libraryKey = keys.library;
 
@@ -115,6 +116,8 @@ function invalidateAfterChange(client: QueryClient, id: number) {
   // decks and the compare pair are snapshots per visit: mark them stale, never refetch under him
   void client.invalidateQueries({ queryKey: keys.recall, refetchType: 'none' });
   void client.invalidateQueries({ queryKey: keys.compare, refetchType: 'none' });
+  // an inactive prefetched pair can be empty before a new account has rated two games
+  client.removeQueries({ queryKey: compareNextQuery().queryKey, type: 'inactive' });
 }
 
 export interface Library {
@@ -140,7 +143,7 @@ function useLibraryState(): Library {
   const streamDirty = useRef(false);
   const [pending, setPending] = useState<ReadonlySet<number>>(new Set());
 
-  useEffect(() => createClient({ url: window.location.origin }).onChange(change => {
+  useEffect(() => createClient({ url: window.location.origin, EventSource: SessionEvents }).onChange(change => {
     if (change.action && !/^(library\.|recommendation\.|category\.|game\.backfill$)/.test(change.action)) return;
     if (changing.current.size) {
       streamDirty.current = true;

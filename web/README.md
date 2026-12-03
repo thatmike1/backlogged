@@ -32,7 +32,7 @@ The page and the prefetch share the key and stale time, so a prefetch is never t
 - Recall's first visit must ask for `firstRecallRequest`, and Unrated's for `unratedQuery(firstUnratedExcludes())`, or the idle prefetch misses.
 - A library save refetches picks, the game's detail and every fit. It marks Recall and Compare stale without refetching them under him (`invalidateAfterChange` in `library.tsx`).
 
-`persist.ts` keeps `library` and the first round of `recommendations` in IndexedDB, so a reload paints at once and then revalidates. Bump `version` there when a persisted response changes shape.
+The page checks its session before mounting the data providers. Cache, Recall “later” flags, and Compare’s queued answers live in that signed-in document. Account changes reload the document, and requests from a replaced document carry its old session marker so the server can refuse them.
 
 ## The library: `library.tsx`
 
