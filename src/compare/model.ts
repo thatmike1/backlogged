@@ -13,6 +13,8 @@
  * stays anchored at its own rating instead of being stretched to 1.
  */
 
+import { CANON_RATING, RATING_MAX } from "../scale.mjs";
+
 /** logit per rating point: among decided votes, a game one point higher wins e^BETA : 1, about 73% */
 export const BETA = 1;
 /** prior sd in rating points: how far votes may move a game before they need to be many and consistent */
@@ -189,6 +191,42 @@ export function standings(games: readonly Rated[], votes: readonly Vote[]): Stan
   return games.map(({ id, rating }, i) => ({
     id, rating, strength: mean[i]!, sd: Math.sqrt(covariance[i * n + i]!), votes: counts.get(id) ?? 0,
   })).sort((a, b) => order(b, a));
+}
+
+/** a canon game the votes carry this high (halfway from 9 to 10) is offered a promotion to 10 */
+export const PROMOTE_SCORE = 9.5;
+/** and they must have lifted it at least this far above its own rating, so a 9.5 is not offered for standing still */
+export const PROMOTE_LIFT = 0.25;
+/** and it must have won at least this many decided votes, more than it lost */
+export const PROMOTE_WINS = 3;
+
+/**
+ * the games Compare offers to promote to 10: rated in the canon (9 up, below 10), whose votes keep going their way.
+ * the offer is only an offer; Compare never changes a rating. see docs/compare-model.md, "Promoting to 10"
+ */
+export function promotable(games: readonly Rated[], votes: readonly Vote[], rows = standings(games, votes)): Set<number> {
+  const record = records(games, votes);
+  return new Set(rows.flatMap(({ id, rating, strength }) => {
+    const { wins, losses } = record.get(id) ?? { wins: 0, losses: 0 };
+    const canon = rating >= CANON_RATING && rating < RATING_MAX;
+    return canon && wins >= PROMOTE_WINS && wins > losses && strength >= PROMOTE_SCORE && strength - rating >= PROMOTE_LIFT ? [id] : [];
+  }));
+}
+
+/** each game's decided record: wins and losses, ties left out */
+export function records(games: readonly Rated[], votes: readonly Vote[]) {
+  const record = new Map<number, { wins: number; losses: number }>();
+  const known = new Set(games.map(({ id }) => id));
+  for (const { left, right, outcome } of votes) {
+    if (outcome === "equal" || left === right || !known.has(left) || !known.has(right)) continue;
+    const [winner, loser] = outcome === "left" ? [left, right] : [right, left];
+    for (const [id, key] of [[winner, "wins"], [loser, "losses"]] as const) {
+      const row = record.get(id) ?? { wins: 0, losses: 0 };
+      row[key] += 1;
+      record.set(id, row);
+    }
+  }
+  return record;
 }
 
 /** the score shown on the 1-10 scale, to one decimal */

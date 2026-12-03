@@ -4,7 +4,7 @@ import { useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Toaster as Sonner, toast } from 'sonner';
 
-const durations = { saved: 5000, undone: 2600, info: 3500, error: 7000 };
+const durations = { saved: 5000, undone: 2600, info: 3500, error: 7000, offer: 10000 };
 
 export const notify = {
   /**
@@ -27,6 +27,10 @@ export const notify = {
       },
     });
     return id;
+  },
+  /** a change he can make with one click; letting the toast go changes nothing */
+  offer(message: string, label: string, take: () => void) {
+    return toast(message, { duration: durations.offer, action: { label, onClick: () => take() } });
   },
   /** something worth saying that changed nothing */
   info(message: string) {

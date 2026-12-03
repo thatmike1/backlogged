@@ -8,7 +8,7 @@
 // its queue (compare-outbox.ts), and a failure after that still reaches him as a toast.
 import { action, errorMessage, failureCode } from './api';
 import { track } from './compare-outbox';
-import type { Ahead, CompareNext, CompareProgress, CompareUndo, Outcome, Pair } from './queries';
+import type { Ahead, CompareNext, CompareProgress, CompareUndo, CompareVote, Outcome, Pair, Promotion } from './queries';
 
 /** how the previous pair left the screen, so the page can animate the swap */
 export type Exit = Outcome | 'undo' | 'reset';
@@ -36,6 +36,8 @@ export interface DeckEvents {
   error: (message: string) => void;
   /** a vote or undo the server confirmed; the standings are out of date */
   recorded: () => void;
+  /** a confirmed vote made a game rated 9 up keep winning enough to offer it a 10 */
+  promote: (offer: Promotion) => void;
 }
 
 interface Shown {
@@ -312,12 +314,14 @@ export class CompareDeck {
       const op = this.queue[0]!;
       try {
         let result: CompareProgress;
+        let promote: Promotion | null = null;
         if (op.kind === 'vote') {
-          const voted = await this.post<CompareNext & { id: number }>('comparison.vote', {
+          const voted = await this.post<CompareVote>('comparison.vote', {
             left: op.pair.left.igdbId, right: op.pair.right.igdbId, outcome: op.outcome,
             ...(op.showing ? { showing: ids(op.showing) } : {}),
           });
           op.id = voted.id;
+          promote = voted.promote ?? null;
           result = voted;
         } else {
           // the vote it takes back went out first (the queue is in order), so its id is known
@@ -327,6 +331,7 @@ export class CompareDeck {
         this.queue.shift();
         this.server = progressOf(result);
         this.events.recorded();
+        if (promote) this.events.promote(promote);
         if (op.kind === 'vote') this.voted(op, result as CompareNext);
         else this.undone(op, result as CompareUndo);
       } catch (failure) {

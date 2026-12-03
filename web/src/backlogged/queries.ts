@@ -72,6 +72,9 @@ export interface Pair { left: Card; right: Card }
 export type Ahead = Record<Outcome, Pair | null>;
 export interface CompareProgress { votes: number; skips: number; ratedGames: number }
 export interface CompareNext extends CompareProgress { pair: Pair | null; ahead?: Ahead | null; message: string | null }
+/** a game rated 9 up that keeps winning in Compare, offered a promotion to 10 (`promotable` in src/compare/model.ts) */
+export interface Promotion { igdbId: number; name: string; userRating: number; calibrated: number; wins: number; losses: number }
+export interface CompareVote extends CompareNext { id: number; promote: Promotion | null }
 export interface CompareUndo extends CompareProgress { undone: { id: number; outcome: Outcome; pair: Pair | null } | null; ahead?: Ahead | null }
 export interface Standing {
   rank: number;
@@ -81,6 +84,8 @@ export interface Standing {
   userRating: number;
   calibrated: number;
   votes: number;
+  /** keeps winning: the strip offers to promote it to 10 */
+  promotable: boolean;
 }
 export interface Standings extends CompareProgress { games: Standing[] }
 

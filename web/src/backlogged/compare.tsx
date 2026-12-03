@@ -3,7 +3,7 @@ import { AnimatePresence, m, useReducedMotion, type Variants } from 'motion/reac
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { releaseYear, type Game } from './api';
 import { CompareDeck, said, type DeckView, type Exit } from './compare-deck';
-import { StandingsStrip } from './compare-standings';
+import { promoteLabel, StandingsStrip, usePromote } from './compare-standings';
 import { CoverArt } from './cover';
 import { ignoreShortcut } from './keys';
 import { useLibraryIndex } from './library';
@@ -60,10 +60,15 @@ function Side({ card, place, exit, onPick }: { card: Card; place: 'left' | 'righ
 function useDeck() {
   const client = useQueryClient();
   const first = useQuery(compareNextQuery());
+  const promote = usePromote();
   const [deck] = useState(() => new CompareDeck({
     info: message => notify.info(message),
     error: message => notify.error(message),
     recorded: () => void client.invalidateQueries({ queryKey: keys.standings }),
+    // Compare never changes a rating: a 9 that keeps winning is offered a 10, and taking it is an ordinary save
+    promote: offer => notify.offer(
+      `${offer.name} keeps winning: ${offer.wins} of ${offer.wins + offer.losses} votes, now ${offer.calibrated.toFixed(1)} by your votes.`,
+      promoteLabel, () => void promote(offer.igdbId)),
   }));
   const view = useSyncExternalStore(deck.subscribe, deck.getView);
 

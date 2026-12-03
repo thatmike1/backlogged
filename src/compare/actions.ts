@@ -4,7 +4,7 @@ import { z } from "zod";
 import type { BackloggedAction } from "../actions.js";
 import * as db from "../db/index.js";
 import { hasPlayed } from "../scale.mjs";
-import { calibrated, fit, nextPair, standings, type Fit, type Outcome } from "./model.js";
+import { calibrated, fit, nextPair, promotable, records, standings, type Fit, type Outcome } from "./model.js";
 
 const igdbId = z.number().int().positive();
 const outcome = z.enum(["left", "right", "equal", "skip"]);
@@ -103,6 +103,18 @@ export function createComparison(store: DatabaseSync, random: () => number = Mat
     return !state.votes.some(({ left, right, outcome }) => outcome === "skip" && pairKey(left, right) === key);
   }
 
+  /**
+   * the promotion a vote earns: the game it went to, when this vote is the one that made it promotable (see
+   * `promotable` in model.ts). a game already promotable before the vote is not offered again; the standings still mark it
+   */
+  function promotion(before: State, after: State, winner: number | null) {
+    if (winner === null || promotable(before.games, before.decided).has(winner) || !promotable(after.games, after.decided).has(winner)) return null;
+    const entry = after.entries.find(({ game }) => game.igdbId === winner)!;
+    const row = standings(after.games, after.decided).find(({ id }) => id === winner)!;
+    const { wins, losses } = records(after.games, after.decided).get(winner)!;
+    return { igdbId: winner, name: entry.game.name, userRating: entry.userRating!, calibrated: calibrated(row.strength), wins, losses };
+  }
+
   return [
     defineAction({
       name: "comparison.next",
@@ -125,7 +137,7 @@ export function createComparison(store: DatabaseSync, random: () => number = Mat
     defineAction({
       name: "comparison.vote",
       area: "compare",
-      summary: "Record which of two played, rated games the user enjoyed more: left, right, equal, or skip when they cannot say. Stored apart from the ratings. Pass `showing`, the pair already on screen, to keep it as the next pair; returns that pair (or the server's own) and its `ahead`.",
+      summary: "Record which of two played, rated games the user enjoyed more: left, right, equal, or skip when they cannot say. Stored apart from the ratings. Pass `showing`, the pair already on screen, to keep it as the next pair; returns that pair (or the server's own) and its `ahead`. `promote` names the winner when this vote is the one that made a game rated 9 up keep winning enough to offer it a promotion to 10 (only an offer: set the rating with library.update), else null.",
       mutates: true,
       input: z.strictObject({ left: igdbId, right: igdbId, outcome, showing: z.tuple([igdbId, igdbId]).optional() }),
       run: ({ left, right, outcome, showing }) => db.transaction(store, () => {
@@ -141,6 +153,7 @@ export function createComparison(store: DatabaseSync, random: () => number = Mat
           }
           return game.id;
         });
+        const before = current();
         const id = store.prepare("INSERT INTO comparisons (left_game_id, right_game_id, outcome) VALUES (?, ?, ?)")
           .run(ids[0]!, ids[1]!, outcome).lastInsertRowid;
         const state = current();
@@ -152,6 +165,7 @@ export function createComparison(store: DatabaseSync, random: () => number = Mat
           pair: cards(state, pair),
           ahead: lookAhead(state, pair, model),
           message: pair ? null : emptyMessage(state),
+          promote: promotion(before, state, outcome === "left" ? left : outcome === "right" ? right : null),
         };
       }),
     }),
@@ -181,19 +195,21 @@ export function createComparison(store: DatabaseSync, random: () => number = Mat
     defineAction({
       name: "comparison.standings",
       area: "compare",
-      summary: "Played, rated games in calibrated order: each original rating beside the score the comparison votes give it on the same 1-10 scale.",
+      summary: "Played, rated games in calibrated order: each original rating beside the score the comparison votes give it on the same 1-10 scale. `promotable` marks a game rated 9 up that keeps winning, which the page offers to promote to 10.",
       mutates: false,
       input: z.strictObject({}),
       run: () => {
         const { entries, votes, games, decided } = current();
         const byId = new Map(entries.map((entry) => [entry.game.igdbId, entry]));
+        const rows = standings(games, decided);
+        const offer = promotable(games, decided, rows);
         return {
-          games: standings(games, decided).map(({ id, rating, strength, sd, votes: count }, index) => {
+          games: rows.map(({ id, rating, strength, sd, votes: count }, index) => {
             const { game } = byId.get(id)!;
             return {
               rank: index + 1, igdbId: id, name: game.name, coverUrl: game.coverUrl, userRating: rating,
               calibrated: calibrated(strength), strength: Math.round(strength * 1000) / 1000,
-              uncertainty: Math.round(sd * 100) / 100, votes: count,
+              uncertainty: Math.round(sd * 100) / 100, votes: count, promotable: offer.has(id),
             };
           }),
           ...progress(votes, entries.length),

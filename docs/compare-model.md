@@ -81,6 +81,19 @@ A skipped pair is never offered again. `avoid` is the pair just answered: the ca
 
 **How strong "about equal" is.** Under Davidson the slope a tie adds is about *−d/6* near a zero gap, weaker than counting it as half a win; after the prior pulls back, one tie shrinks the fitted gap by about a thirteenth. For an 8.5 and a 9 one "about equal" gives 8.52 and 8.98. That is on purpose: half a point apart already is about equal on a 1-10 scale, so the answer agrees with the ratings and should not move them much. Its main effect is on the picker, which stops asking that pair. Further apart, an "about equal" answer is less likely (P is 0.33 at a zero gap, 0.31 at one point and 0.24 at two) but pulls harder when it comes: one shrinks a gap of 0.5, 1 and 2 by 0.04, 0.07 and 0.14. The picker rarely asks such pairs, and settles them after one answer.
 
+## Promoting to 10
+
+Since the shift a 10 has to be earned, and Compare is where a 9 earns it, but Compare never changes a rating. So when a 9 keeps winning, the page offers to promote it, and taking the offer is an ordinary library save with its own Undo (decided 3 Dec 2026, bead ccChat-general-jwhj.45). `promotable` in `model.ts` is the rule. A game qualifies when all of these hold:
+
+- it is rated in the canon, 9 up and below 10 (`CANON_RATING` in `src/scale.mjs`);
+- its fitted strength is at least PROMOTE_SCORE = 9.5, so the votes put it nearer a 10 than its 9;
+- the votes lifted it at least PROMOTE_LIFT = 0.25 above its own rating, so a 9.5 is not offered for standing still;
+- it won at least PROMOTE_WINS = 3 decided votes and more than it lost ("about equal" counts neither way).
+
+On a shelf of two dozen 9s a 9 gets there on its fifth straight win over different 9s (9.50; four leave it at 9.42), the same point where it passes every other 9 in the standings. On a small shelf it takes fewer, since each beaten 9 drops more. Mixed results hold it back: seven wins and seven losses never qualify.
+
+`comparison.vote` returns `promote` (the game, its rating, its calibrated score, wins and losses) only on the vote that made a game qualify, so the offer comes once, as a toast with a "Promote to 10" button. Letting it go changes nothing, and the "Where they stand" strip keeps a quiet "Promote to 10" link beside every game that still qualifies (`promotable` in `comparison.standings`). The everything app's `record_comparison` passes the same offer to the chat, which asks once and rates with `rate_game` only on a yes. A game promoted to 10 sits at its new rating like any other; 10s are never offered again.
+
 ## Undo and storage
 
 Votes live in the `comparisons` table (left game, right game, outcome, time), apart from the library. `comparison.undo` deletes the latest row, and because the fit is a pure function of the ratings and the stored votes, the standings after an undo are exactly what they were before that vote.

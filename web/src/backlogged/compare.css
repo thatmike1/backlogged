@@ -198,6 +198,8 @@
 .compare-scores s { color: var(--muted); font-weight: 500; }
 .compare-scores b { min-width: 2.6em; padding: 1px 6px; border: 1.5px solid var(--ink); border-radius: 999px; background: white; text-align: center; }
 .compare-scores i { min-width: 2.8em; font-style: normal; font-size: .8rem; }
+.compare-promote { grid-column: 3 / -1; margin-top: -2px; color: var(--muted); font-size: .8rem; font-weight: 500; }
+.compare-promote .text-button { color: var(--ink); font-weight: 700; }
 .compare-up { color: #208552; }
 .compare-down { color: #bd3122; }
 .compare-standings .compare-empty, .compare-strip .compare-empty { display: block; color: var(--muted); font-weight: 500; }

@@ -4,13 +4,38 @@
 // refreshes them. rows that change rank slide to their new place.
 import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query';
 import { m } from 'motion/react';
+import { useCallback, useRef } from 'react';
+import { useLibrary } from './library';
 import { spring } from './motion';
-import { standingsQuery, type Standings } from './queries';
+import { keys, standingsQuery, type Standings } from './queries';
 import { Skeleton } from './skeleton';
+
+/** the words for the offer, the same in the toast, the strip and the everything app's compare tools */
+export const promoteLabel = 'Promote to 10';
+
+/**
+ * rates a game 10, the one way Compare's offer is taken. Compare itself never changes a rating; this is an ordinary
+ * library save, with its own toast and Undo. the latest library is read through a ref, so a toast that outlives the
+ * page still saves
+ */
+export function usePromote() {
+  const client = useQueryClient();
+  const library = useLibrary();
+  const latest = useRef(library);
+  latest.current = library;
+  return useCallback(async (igdbId: number) => {
+    const entry = latest.current.byId.get(igdbId);
+    if (!entry) return false;
+    const saved = await latest.current.change(entry.game, { userRating: 10 });
+    if (saved) void client.invalidateQueries({ queryKey: keys.standings });
+    return saved;
+  }, [client]);
+}
 
 const inert = (on: boolean) => (on ? { inert: '' } : {}) as object;
 
 function Rows({ standings }: { standings: Standings }) {
+  const promote = usePromote();
   const voted = standings.games.some(game => game.votes > 0);
   return (
     <ol className="compare-standings">
@@ -29,6 +54,11 @@ function Rows({ standings }: { standings: Standings }) {
                 {game.votes > 0 && delta !== 0 ? `${delta > 0 ? '+' : ''}${delta.toFixed(1)}` : ''}
               </i>
             </span>
+            {game.promotable && game.userRating < 10 && (
+              <span className="compare-promote">
+                Keeps winning. <button type="button" className="text-button" onClick={() => void promote(game.igdbId)}>{promoteLabel}</button>
+              </span>
+            )}
           </m.li>
         );
       })}

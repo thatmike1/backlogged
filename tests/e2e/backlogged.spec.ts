@@ -410,6 +410,28 @@ test("Compare shows the next pair at once and posts the vote behind it", async (
   expect(await comparePair(page)).toEqual(second);
 });
 
+test("a vote that tips a 9 over offers a promotion to 10 as a toast, and taking it rates the game 10", async ({ page, backlogged }) => {
+  backlogged.addRelatedFixtures(6);
+  expect(backlogged.entry(favorite.igdbId)?.userRating).toBe(9);
+  // the rule itself is unit-tested (promotable in src/compare/model.ts); here the server's offer rides on the first vote
+  await page.route("**/api/actions/comparison.vote", async route => {
+    const response = await route.fetch();
+    const body = await response.json();
+    body.result.promote = { igdbId: favorite.igdbId, name: favorite.name, userRating: 9, calibrated: 9.5, wins: 5, losses: 0 };
+    await route.fulfill({ response, json: body });
+  });
+  await page.goto("/compare");
+  await comparePair(page);
+  await page.keyboard.press("ArrowLeft");
+  const offer = toast(page, `${favorite.name} keeps winning: 5 of 5 votes`);
+  await expect(offer).toBeVisible();
+  // Compare itself changed nothing
+  expect(backlogged.entry(favorite.igdbId)?.userRating).toBe(9);
+  await offer.getByRole("button", { name: "Promote to 10" }).click();
+  await expect.poll(() => backlogged.entry(favorite.igdbId)?.userRating).toBe(10);
+  await expect(toast(page, favorite.name).getByRole("button", { name: "Undo", exact: true }).first()).toBeVisible();
+});
+
 test("Compare posts rapid votes in order and once each", async ({ page, backlogged }) => {
   backlogged.addRelatedFixtures(7);
   // a slow server: each answer outruns the reply that carries the next look-ahead

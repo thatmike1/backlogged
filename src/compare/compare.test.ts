@@ -5,7 +5,7 @@ import * as db from "../db/index.js";
 import { emptyMetadata, type GameData, type GameStatus } from "../types/index.js";
 import { createDiscovery } from "../../discovery/actions.js";
 import { createComparison } from "./actions.js";
-import { calibrated, fit, LEVEL, nextPair, probe, RECENT, standings, type Outcome, type Rated, type Vote } from "./model.js";
+import { calibrated, fit, LEVEL, nextPair, probe, promotable, RECENT, standings, type Outcome, type Rated, type Vote } from "./model.js";
 
 function game(igdbId: number, name: string): GameData {
   return {
@@ -574,4 +574,52 @@ test("undo with a vote id takes back that vote only, and refuses when another vo
   assert.equal((await run("comparison.undo")).undone.id, mine.id);
   await assert.rejects(run("comparison.undo", { id: mine.id }), /no longer the latest/);
   assert.equal((await run("comparison.undo")).undone, null);
+});
+
+// a canon shelf: one 9 to watch, twenty-three other 9s, a 9.5, an 8.5 and a 10
+const canon: Rated[] = [
+  ...Array.from({ length: 24 }, (_, i) => ({ id: i + 1, rating: 9 })),
+  { id: 50, rating: 9.5 }, { id: 51, rating: 8.5 }, { id: 52, rating: 10 },
+];
+const wins = (id: number, opponents: number[]) => opponents.map((other) => win(id, other));
+
+test("a 9 is offered a 10 once its wins carry it halfway there, and not before", () => {
+  const others = [2, 3, 4, 5, 6, 7, 8];
+  assert.equal(promotable(canon, wins(1, others.slice(0, 4))).has(1), false);
+  assert.ok(promotable(canon, wins(1, others.slice(0, 5))).has(1));
+  assert.ok(promotable(canon, wins(1, others)).has(1));
+  // winning only some of its votes is not "keeps winning"
+  const mixed = [...wins(1, others), ...others.slice(0, 7).map((other) => win(other, 1))];
+  assert.equal(promotable(canon, mixed).has(1), false);
+});
+
+test("the offer is for the canon only: no 10, no game below a 9, no 9.5 the votes never lifted", () => {
+  assert.equal(promotable(canon, []).size, 0);
+  assert.equal(promotable(canon, wins(52, [1, 2, 3, 4, 5, 6])).has(52), false);
+  assert.equal(promotable(canon, wins(51, [1, 2, 3, 4, 5, 6, 7, 8, 9, 10])).has(51), false);
+  assert.equal(promotable(canon, [win(50, 1)]).has(50), false);
+  assert.ok(promotable(canon, wins(50, [1, 2, 3])).has(50));
+});
+
+test("a vote offers the promotion when it is the one that tips a 9 over, and standings mark it after", async () => {
+  const { run } = setup([
+    [101, "Rising", "played", 9],
+    ...[102, 103, 104, 105, 106, 107].map((id): [number, string, GameStatus, number] => [id, `Nine ${id}`, "played", 9]),
+    [108, "Eight", "played", 8],
+  ]);
+  const offers = [];
+  for (const other of [102, 103, 104, 105, 106]) {
+    offers.push((await run("comparison.vote", { left: other, right: 101, outcome: "right" })).promote);
+  }
+  // with only seven 9s each beaten one drops more, so the fourth win already carries it
+  const tipped = offers.findIndex((offer) => offer !== null);
+  assert.ok(tipped > 0);
+  assert.deepEqual(offers[tipped], { igdbId: 101, name: "Rising", userRating: 9, calibrated: offers[tipped].calibrated, wins: tipped + 1, losses: 0 });
+  assert.ok(offers[tipped].calibrated >= 9.5);
+  assert.ok(offers.slice(tipped + 1).every((offer) => offer === null));
+  const { games } = await run("comparison.standings");
+  assert.deepEqual(games.filter((row: { promotable: boolean }) => row.promotable).map((row: { igdbId: number }) => row.igdbId), [101]);
+  // once he takes it, a 10 is not offered again
+  await run("library.update", { igdbId: 101, userRating: 10 });
+  assert.equal((await run("comparison.vote", { left: 101, right: 107, outcome: "left" })).promote, null);
 });
