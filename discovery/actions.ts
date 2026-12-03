@@ -1,3 +1,4 @@
+import { ownerFilter } from "../src/db/owner.js";
 import type { DatabaseSync } from "node:sqlite";
 import { defineAction } from "oneset";
 import { z } from "zod";
@@ -144,11 +145,11 @@ function poolStatus(live: boolean, cached: boolean) {
   return cached ? "cache" : "unavailable";
 }
 
-export function createDiscovery(store: DatabaseSync, fetchGames = catalogQuery) {
+export function createDiscovery(store: DatabaseSync, fetchGames = catalogQuery, owner?: number) {
   const catalog = createCatalog(fetchGames);
 
   function exclusions(library: LibraryEntryWithGame[], extra: readonly number[] = []) {
-    const rejected = db.getRejectedGameIds(store).flatMap(gameId => db.getGameById(store, gameId) ?? []);
+    const rejected = db.getRejectedGameIds(store, owner).flatMap(gameId => db.getGameById(store, gameId) ?? []);
     // an excluded wildcard or Recall card should also suppress its other editions.
     const session = extra.flatMap(igdbId => catalog.find(igdbId) ?? db.getGameByIgdbId(store, igdbId) ?? []);
     return knownGames([...library.map(({ game }) => game), ...rejected, ...session], extra);
@@ -157,7 +158,7 @@ export function createDiscovery(store: DatabaseSync, fetchGames = catalogQuery) 
   function localCandidates() {
     return store.prepare(`
       SELECT g.igdb_id FROM games AS g
-      LEFT JOIN library AS l ON l.game_id = g.id
+      LEFT JOIN library AS l ON l.game_id = g.id AND ${ownerFilter(owner, "l")}
       WHERE l.id IS NULL
       ORDER BY g.rating DESC, g.id
       LIMIT 200
@@ -188,7 +189,7 @@ export function createDiscovery(store: DatabaseSync, fetchGames = catalogQuery) 
   }
 
   async function getFavorites(deadline: number) {
-    const saved = favoriteAnchors(db.getLibrary(store));
+    const saved = favoriteAnchors(db.getLibrary(store, undefined, undefined, owner));
     const missingIds = saved.filter((game) => !hasConnections(game) && !catalog.find(game.igdbId))
       .map(({ igdbId }) => igdbId);
     const enrichment = await getPool([idQuery(missingIds)], deadline);
@@ -226,8 +227,8 @@ export function createDiscovery(store: DatabaseSync, fetchGames = catalogQuery) 
     const seen = new Set<number>();
     return store.prepare(`
       SELECT r.id, r.context, r.game_id FROM recommendation_log r
-      LEFT JOIN library l ON l.game_id = r.game_id
-      WHERE r.response IS NULL AND l.id IS NULL
+      LEFT JOIN library l ON l.game_id = r.game_id AND ${ownerFilter(owner, "l")}
+      WHERE ${ownerFilter(owner, "r")} AND r.response IS NULL AND l.id IS NULL
       ORDER BY r.recommended_at DESC, r.id DESC
     `).all().flatMap((row) => {
       const game = typeof row.game_id === "number" && !seen.has(row.game_id) ? db.getGameById(store, row.game_id) : null;
@@ -260,7 +261,7 @@ export function createDiscovery(store: DatabaseSync, fetchGames = catalogQuery) 
           incomplete: favorites.incomplete || related.incomplete || broad.incomplete,
           games: uniqueGames([...related.games.filter((game) => relation(game) > 0), ...broad.games]),
         };
-        const library = db.getLibrary(store);
+        const library = db.getLibrary(store, undefined, undefined, owner);
         const excluded = exclusions(library, excludeIds);
         const eligible = (game: PublicGame) => !excluded(game);
         const { games, source } = candidates(pool, eligible, (game) =>
@@ -286,7 +287,7 @@ export function createDiscovery(store: DatabaseSync, fetchGames = catalogQuery) 
       mutates: false,
       input: z.strictObject({}),
       run: () => {
-        const library = db.getLibrary(store);
+        const library = db.getLibrary(store, undefined, undefined, owner);
         const favorites = favoriteGames(library);
         const games = favorites.map(({ game }) => game);
         return {
@@ -322,7 +323,7 @@ export function createDiscovery(store: DatabaseSync, fetchGames = catalogQuery) 
 
         const relation = relatedGames([game]);
         const pool = await getPool(relatedQueries([game]), deadline);
-        const library = db.getLibrary(store);
+        const library = db.getLibrary(store, undefined, undefined, owner);
         const withoutTarget = library.filter(({ game }) => game.igdbId !== igdbId).map(withPublicMetadata);
         const [fit] = rankGames(fitTaste(withoutTarget), [game], { limit: 1, includeCautions: true }).ranked;
         const reasons = reasonsFor(fit, favoriteGames(withoutTarget));
@@ -359,7 +360,7 @@ export function createDiscovery(store: DatabaseSync, fetchGames = catalogQuery) 
       run: async (input) => {
         const { limit = 12, excludeIds, genre, year } = input;
         if (input.mode === "recommended") {
-          const library = db.getLibrary(store);
+          const library = db.getLibrary(store, undefined, undefined, owner);
           const excluded = exclusions(library, excludeIds);
           const games = pendingRecommendations().filter(({ game }) => !excluded(game));
           return {
@@ -372,7 +373,7 @@ export function createDiscovery(store: DatabaseSync, fetchGames = catalogQuery) 
         const favorites = input.mode === "favorites" ? await getFavorites(deadline) : { games: [], incomplete: false };
         const queries = genre ? [genreQuery([genre])] : year ? [yearQuery(year)] : relatedQueries(favorites.games);
         const pool = await getPool(queries, deadline);
-        const library = db.getLibrary(store);
+        const library = db.getLibrary(store, undefined, undefined, owner);
         const excluded = exclusions(library, excludeIds);
         const relation = relatedGames(favorites.games);
         const genreKey = genre ? key(genre) : null;
@@ -404,7 +405,7 @@ export function createDiscovery(store: DatabaseSync, fetchGames = catalogQuery) 
       run: ({ limit = 60, excludeIds = [] }) => {
         const skip = new Set(excludeIds);
         const order = { played: 0, playing: 1, dropped: 2, backlog: 3 } as Partial<Record<LibraryEntryWithGame["status"], number>>;
-        const queue = db.getLibrary(store).filter(({ userRating, status, game }) =>
+        const queue = db.getLibrary(store, undefined, undefined, owner).filter(({ userRating, status, game }) =>
           userRating === null && order[status] !== undefined && !skip.has(game.igdbId))
           .sort((a, b) => order[a.status]! - order[b.status]! || b.updatedAt.localeCompare(a.updatedAt) || b.id - a.id);
         const counts = { rate: 0, clarify: 0 };

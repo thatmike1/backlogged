@@ -1,3 +1,4 @@
+import { ownerFilter, ownerInsert } from "../db/owner.js";
 import type { DatabaseSync } from "node:sqlite";
 import { ActionError, defineAction } from "oneset";
 import { z } from "zod";
@@ -18,9 +19,9 @@ const pairKey = (a: number, b: number) => (a < b ? `${a}:${b}` : `${b}:${a}`);
  * Compare: which of two rated games did Mike enjoy more. votes calibrate the ratings, never overwrite them.
  * it asks which he enjoyed more, so it only takes games he has played: a vibe rating on an unplayed game is left out.
  */
-export function createComparison(store: DatabaseSync, random: () => number = Math.random): readonly BackloggedAction[] {
+export function createComparison(store: DatabaseSync, random: () => number = Math.random, owner?: number): readonly BackloggedAction[] {
   function rated() {
-    return db.getLibrary(store).flatMap((entry) => entry.userRating === null || !hasPlayed(entry.status) ? [] : [entry]);
+    return db.getLibrary(store, undefined, undefined, owner).flatMap((entry) => entry.userRating === null || !hasPlayed(entry.status) ? [] : [entry]);
   }
 
   // votes are stored by internal game id and read back by IGDB id, the id every client uses
@@ -28,6 +29,7 @@ export function createComparison(store: DatabaseSync, random: () => number = Mat
     return store.prepare(`
       SELECT c.id, l.igdb_id AS left_id, r.igdb_id AS right_id, c.outcome, c.created_at
       FROM comparisons c JOIN games l ON l.id = c.left_game_id JOIN games r ON r.id = c.right_game_id
+      WHERE ${ownerFilter(owner, "c")}
       ORDER BY c.id
     `).all().map((row) => ({
       id: row.id as number,
@@ -144,7 +146,7 @@ export function createComparison(store: DatabaseSync, random: () => number = Mat
         if (left === right) throw new ActionError(400, "same_game", "Compare two different games.");
         const ids = [left, right].map((id) => {
           const game = db.getGameByIgdbId(store, id);
-          const entry = game && db.getLibraryEntry(store, game.id);
+          const entry = game && db.getLibraryEntry(store, game.id, owner);
           if (!game || !entry || entry.userRating === null) {
             throw new ActionError(404, "not_rated", "Both games need a rating on the shelf to be compared.");
           }
@@ -154,7 +156,8 @@ export function createComparison(store: DatabaseSync, random: () => number = Mat
           return game.id;
         });
         const before = current();
-        const id = store.prepare("INSERT INTO comparisons (left_game_id, right_game_id, outcome) VALUES (?, ?, ?)")
+        const scope = ownerInsert(owner);
+        const id = store.prepare(`INSERT INTO comparisons (${scope.column}left_game_id, right_game_id, outcome) VALUES (${scope.value}?, ?, ?)`)
           .run(ids[0]!, ids[1]!, outcome).lastInsertRowid;
         const state = current();
         const model = fit(state.games, state.decided);
@@ -182,7 +185,7 @@ export function createComparison(store: DatabaseSync, random: () => number = Mat
           throw new ActionError(409, "not_latest_vote", "That answer is no longer the latest one: another client answered since, or it was already taken back. Nothing was undone.");
         }
         if (!last) return { undone: null, ahead: null, ...progress([], rated().length) };
-        store.prepare("DELETE FROM comparisons WHERE id = ?").run(last.id);
+        store.prepare(`DELETE FROM comparisons WHERE id = ? AND ${ownerFilter(owner)}`).run(last.id);
         const state = current();
         const pair = cards(state, [last.left, last.right]);
         return {

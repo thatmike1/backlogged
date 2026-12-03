@@ -14,6 +14,7 @@ import type {
   RecommendationResponse,
   LibraryFilters,
 } from "../types/index.js";
+import { ownerFilter, ownerInsert } from "./owner.js";
 import { additions, columnAdditions, schema } from "./schema.js";
 import { markBornShifted, shiftRatings } from "./rating-shift.js";
 import { isVibeRating } from "../scale.mjs";
@@ -120,7 +121,7 @@ function driftedNotDropped(db: DatabaseSync) {
  * that must see the file's real state (scripts/undo-rating-shift.ts). throws when the file does not exist or is
  * the published seed.
  */
-export function openExisting(path = process.env.BACKLOGGED_DB ?? DB_PATH): DatabaseSync {
+export function openExisting(path = process.env.BACKLOGGED_DB ?? DB_PATH, options?: { readOnly?: boolean }): DatabaseSync {
   const filename = resolve(path);
   const current = statSync(filename, { throwIfNoEntry: false });
   if (!current?.isFile()) throw new Error(`No database at ${filename}.`);
@@ -128,7 +129,7 @@ export function openExisting(path = process.env.BACKLOGGED_DB ?? DB_PATH): Datab
   if (filename === SEED_PATH || (current.dev === seed.dev && current.ino === seed.ino)) {
     throw new Error("That is the published seed, not a library. Open a runtime copy.");
   }
-  const db = new DatabaseSync(filename);
+  const db = new DatabaseSync(filename, options ?? {});
   db.exec("PRAGMA busy_timeout = 5000");
   return db;
 }
@@ -292,15 +293,17 @@ export function addToLibrary(
   gameId: number,
   status: GameStatus,
   options?: Partial<Pick<LibraryEntry, "userRating" | "notes" | "progress" | "hoursPlayed">>,
+  owner?: number,
 ): number {
+  const scope = ownerInsert(owner);
   const row = db.prepare(`
-    INSERT INTO library (game_id, status, user_rating, notes, progress, hours_played)
-    VALUES (?, ?, ?, ?, ?, ?)
-    ON CONFLICT(game_id) DO NOTHING
+    INSERT INTO library (${scope.column}game_id, status, user_rating, notes, progress, hours_played)
+    VALUES (${scope.value}?, ?, ?, ?, ?, ?)
+    ON CONFLICT(${scope.column}game_id) DO NOTHING
     RETURNING id
   `).get(gameId, status, options?.userRating ?? null, options?.notes ?? null, options?.progress ?? null,
     options?.hoursPlayed ?? null);
-  const id = row?.id ?? getLibraryEntry(db, gameId)?.id;
+  const id = row?.id ?? getLibraryEntry(db, gameId, owner)?.id;
   if (typeof id !== "number") throw new Error("Library entry was not saved.");
   return id;
 }
@@ -323,6 +326,7 @@ export function updateLibraryEntry(
       | "startedAt"
     >
   >,
+  owner?: number,
 ): void {
   const fields: string[] = [];
   const values: SQLInputValue[] = [];
@@ -362,7 +366,7 @@ export function updateLibraryEntry(
   values.push(gameId);
 
   const stmt = db.prepare(
-    `UPDATE library SET ${fields.join(", ")} WHERE game_id = ?`,
+    `UPDATE library SET ${fields.join(", ")} WHERE game_id = ? AND ${ownerFilter(owner)}`,
   );
   stmt.run(...values);
 }
@@ -370,8 +374,8 @@ export function updateLibraryEntry(
 /**
  * remove a game from library
  */
-export function removeFromLibrary(db: DatabaseSync, gameId: number): boolean {
-  const stmt = db.prepare("DELETE FROM library WHERE game_id = ?");
+export function removeFromLibrary(db: DatabaseSync, gameId: number, owner?: number): boolean {
+  const stmt = db.prepare(`DELETE FROM library WHERE game_id = ? AND ${ownerFilter(owner)}`);
   return Number(stmt.run(gameId).changes) > 0;
 }
 
@@ -382,12 +386,14 @@ export type LibraryRowSnapshot = Omit<LibraryEntry, "gameId" | "createdAt" | "up
   updatedAt: string | null;
 };
 
-export function restoreLibraryEntry(db: DatabaseSync, gameId: number, entry: LibraryRowSnapshot): boolean {
+export function restoreLibraryEntry(db: DatabaseSync, gameId: number, entry: LibraryRowSnapshot, owner?: number): boolean {
+  const scope = ownerInsert(owner);
+  // a client-supplied row id must not probe or occupy another account’s ids
   const restored = db.prepare(`
-    INSERT INTO library (id, game_id, status, user_rating, notes, progress, hours_played, started_at, completed_at, created_at, updated_at)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    INSERT INTO library (${scope.column}id, game_id, status, user_rating, notes, progress, hours_played, started_at, completed_at, created_at, updated_at)
+    VALUES (${scope.value}?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     ON CONFLICT DO NOTHING
-  `).run(entry.id, gameId, entry.status, entry.userRating, entry.notes, entry.progress ?? null, entry.hoursPlayed,
+  `).run(owner === undefined ? entry.id : null, gameId, entry.status, entry.userRating, entry.notes, entry.progress ?? null, entry.hoursPlayed,
     entry.startedAt, entry.completedAt, entry.createdAt, entry.updatedAt);
   return Number(restored.changes) > 0;
 }
@@ -398,8 +404,9 @@ export function restoreLibraryEntry(db: DatabaseSync, gameId: number, entry: Lib
 export function getLibraryEntry(
   db: DatabaseSync,
   gameId: number,
+  owner?: number,
 ): LibraryEntry | null {
-  const stmt = db.prepare("SELECT * FROM library WHERE game_id = ?");
+  const stmt = db.prepare(`SELECT * FROM library WHERE game_id = ? AND ${ownerFilter(owner)}`);
   const row = stmt.get(gameId) as Record<string, unknown> | undefined;
   return row ? rowToLibraryEntry(row) : null;
 }
@@ -411,6 +418,7 @@ export function getLibrary(
   db: DatabaseSync,
   filters?: LibraryFilters,
   gameId?: number,
+  owner?: number,
 ): LibraryEntryWithGame[] {
   let query = `
     SELECT g.*, l.*, g.id AS game_row_id,
@@ -419,7 +427,7 @@ export function getLibrary(
     FROM library l
     JOIN games g ON l.game_id = g.id
     LEFT JOIN game_metadata m ON m.game_id = g.id
-    WHERE 1=1
+    WHERE ${ownerFilter(owner, "l")}
   `;
   const params: SQLInputValue[] = [];
 
@@ -449,6 +457,7 @@ export function getLibrary(
   for (const row of db.prepare(`
     SELECT gc.game_id, c.* FROM categories c
     JOIN game_categories gc ON c.id = gc.category_id
+    WHERE ${ownerFilter(owner, "c")} AND ${ownerFilter(owner, "gc")}
     ORDER BY c.name
   `).all()) {
     if (typeof row.game_id !== "number") continue;
@@ -494,7 +503,7 @@ export interface RawLibraryStats {
 /**
  * get library stats
  */
-export function getLibraryStats(db: DatabaseSync): RawLibraryStats {
+export function getLibraryStats(db: DatabaseSync, owner?: number): RawLibraryStats {
   const stmt = db.prepare(`
     SELECT
       COUNT(*) as total,
@@ -506,7 +515,7 @@ export function getLibraryStats(db: DatabaseSync): RawLibraryStats {
       COUNT(CASE WHEN status = 'skipped' THEN 1 END) as skipped,
       AVG(user_rating) as avg_rating,
       SUM(hours_played) as total_hours
-    FROM library
+    FROM library WHERE ${ownerFilter(owner)}
   `);
   return stmt.get() as unknown as RawLibraryStats;
 }
@@ -517,12 +526,13 @@ export function getLibraryStats(db: DatabaseSync): RawLibraryStats {
 export function getTopGenres(
   db: DatabaseSync,
   limit: number = 10,
+  owner?: number,
 ): Array<{ genre: string; count: number }> {
   const stmt = db.prepare(`
     SELECT g.genres
     FROM library l
     JOIN games g ON l.game_id = g.id
-    WHERE g.genres IS NOT NULL AND g.genres != '[]'
+    WHERE g.genres IS NOT NULL AND g.genres != '[]' AND ${ownerFilter(owner, 'l')}
   `);
 
   const rows = stmt.all() as Array<{ genres: string }>;
@@ -559,9 +569,11 @@ export function createCategory(
   name: string,
   description?: string,
   color?: string,
+  owner?: number,
 ): number {
+  const scope = ownerInsert(owner);
   const stmt = db.prepare(
-    "INSERT INTO categories (name, description, color) VALUES (?, ?, ?)",
+    `INSERT INTO categories (${scope.column}name, description, color) VALUES (${scope.value}?, ?, ?)`,
   );
   const result = stmt.run(name, description ?? null, color ?? null);
   return result.lastInsertRowid as number;
@@ -580,8 +592,8 @@ function rowToCategory(row: Record<string, unknown>): Category {
   };
 }
 
-export function getCategories(db: DatabaseSync): Category[] {
-  const stmt = db.prepare("SELECT * FROM categories ORDER BY name");
+export function getCategories(db: DatabaseSync, owner?: number): Category[] {
+  const stmt = db.prepare(`SELECT * FROM categories WHERE ${ownerFilter(owner)} ORDER BY name`);
   return stmt.all().map(rowToCategory);
 }
 
@@ -592,9 +604,11 @@ export function addGameToCategory(
   db: DatabaseSync,
   gameId: number,
   categoryId: number,
+  owner?: number,
 ): void {
+  const scope = ownerInsert(owner);
   const stmt = db.prepare(
-    "INSERT OR IGNORE INTO game_categories (game_id, category_id) VALUES (?, ?)",
+    `INSERT OR IGNORE INTO game_categories (${scope.column}game_id, category_id) VALUES (${scope.value}?, ?)`,
   );
   stmt.run(gameId, categoryId);
 }
@@ -606,9 +620,10 @@ export function removeGameFromCategory(
   db: DatabaseSync,
   gameId: number,
   categoryId: number,
+  owner?: number,
 ): void {
   const stmt = db.prepare(
-    "DELETE FROM game_categories WHERE game_id = ? AND category_id = ?",
+    `DELETE FROM game_categories WHERE game_id = ? AND category_id = ? AND ${ownerFilter(owner)}`,
   );
   stmt.run(gameId, categoryId);
 }
@@ -624,9 +639,11 @@ export function logRecommendation(
   db: DatabaseSync,
   gameId: number,
   context?: string,
+  owner?: number,
 ): number {
+  const scope = ownerInsert(owner);
   const stmt = db.prepare(
-    "INSERT INTO recommendation_log (game_id, context) VALUES (?, ?)",
+    `INSERT INTO recommendation_log (${scope.column}game_id, context) VALUES (${scope.value}?, ?)`,
   );
   const result = stmt.run(gameId, context ?? null);
   return result.lastInsertRowid as number;
@@ -639,9 +656,10 @@ export function updateRecommendationResponse(
   db: DatabaseSync,
   logId: number,
   response: RecommendationResponse,
+  owner?: number,
 ): void {
   const stmt = db.prepare(
-    "UPDATE recommendation_log SET response = ?, responded_at = CURRENT_TIMESTAMP WHERE id = ?",
+    `UPDATE recommendation_log SET response = ?, responded_at = CURRENT_TIMESTAMP WHERE id = ? AND ${ownerFilter(owner)}`,
   );
   stmt.run(response, logId);
 }
@@ -652,9 +670,10 @@ export function updateRecommendationResponse(
 export function getRecommendationHistory(
   db: DatabaseSync,
   gameId: number,
+  owner?: number,
 ): RecommendationLog[] {
   const stmt = db.prepare(
-    "SELECT * FROM recommendation_log WHERE game_id = ? ORDER BY recommended_at DESC",
+    `SELECT * FROM recommendation_log WHERE game_id = ? AND ${ownerFilter(owner)} ORDER BY recommended_at DESC`,
   );
   return stmt.all(gameId).map(rowToRecommendation);
 }
@@ -665,8 +684,9 @@ export function getRecommendationHistory(
 export function getRecentRecommendations(
   db: DatabaseSync,
   limit = 20,
+  owner?: number,
 ): Array<RecommendationLog & { game: Game }> {
-  return db.prepare(recommendationQuery + " ORDER BY r.recommended_at DESC, r.id DESC LIMIT ?")
+  return db.prepare(recommendationQuery + ` WHERE ${ownerFilter(owner, "r")} ORDER BY r.recommended_at DESC, r.id DESC LIMIT ?`)
     .all(limit).map(recommendationWithGame);
 }
 
@@ -692,17 +712,17 @@ function recommendationWithGame(row: Record<string, unknown>) {
   return { ...rowToRecommendation(row), game: rowToGame({ ...row, id: row.game_row_id }) };
 }
 
-export function getRecommendation(db: DatabaseSync, id: number) {
-  const row = db.prepare(recommendationQuery + " WHERE r.id = ?").get(id);
+export function getRecommendation(db: DatabaseSync, id: number, owner?: number) {
+  const row = db.prepare(recommendationQuery + ` WHERE r.id = ? AND ${ownerFilter(owner, "r")}`).get(id);
   return row ? recommendationWithGame(row) : null;
 }
 
-export function gamesForBackfill(db: DatabaseSync, limit: number, refresh: boolean): number[] {
+export function gamesForBackfill(db: DatabaseSync, limit: number, refresh: boolean, owner?: number): number[] {
   return db.prepare(`
     SELECT g.igdb_id
     FROM library l JOIN games g ON g.id = l.game_id
     LEFT JOIN game_metadata m ON m.game_id = g.id
-    WHERE (? = 1 OR m.game_id IS NULL)
+    WHERE (? = 1 OR m.game_id IS NULL) AND ${ownerFilter(owner, "l")}
     ORDER BY CASE l.status WHEN 'played' THEN 0 WHEN 'playing' THEN 1 WHEN 'backlog' THEN 2 WHEN 'skipped' THEN 4 ELSE 3 END,
              l.user_rating DESC, g.id
     LIMIT ?
@@ -712,9 +732,9 @@ export function gamesForBackfill(db: DatabaseSync, limit: number, refresh: boole
 /**
  * get games that were rejected (to avoid recommending again)
  */
-export function getRejectedGameIds(db: DatabaseSync): number[] {
+export function getRejectedGameIds(db: DatabaseSync, owner?: number): number[] {
   const stmt = db.prepare(
-    "SELECT DISTINCT game_id FROM recommendation_log WHERE response = 'rejected'",
+    `SELECT DISTINCT game_id FROM recommendation_log WHERE response = 'rejected' AND ${ownerFilter(owner)}`,
   );
   const rows = stmt.all() as Array<{ game_id: number }>;
   return rows.map((r) => r.game_id);
