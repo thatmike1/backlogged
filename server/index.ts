@@ -22,6 +22,11 @@ if (trustedProxyIp !== undefined && !isIP(trustedProxyIp)) {
   throw new Error("Set BACKLOGGED_TRUSTED_PROXY_IP to the proxy's exact socket IP address.");
 }
 const agentAccess = process.env.BACKLOGGED_AGENT_ACCESS === "1";
+const connectorPeer = process.env.BACKLOGGED_OWNER_CONNECTOR_IP;
+if (connectorPeer !== undefined && (isIP(connectorPeer) !== 4 || connectorPeer !== host)) {
+  throw new Error("Set BACKLOGGED_OWNER_CONNECTOR_IP to the private IPv4 address the same-host connector uses.");
+}
+const ownerConnector = connectorPeer ? { peer: connectorPeer, host: `${host}:${port}` } : undefined;
 const file = process.env.BACKLOGGED_DB ?? "data/accounts.db";
 const existing = existsSync(file);
 const store = existing ? openExisting(file) : getDb(file);
@@ -30,7 +35,7 @@ if (!hasAccounts(store)) {
   store.close();
   throw new Error("Run npm run db:accounts -- migrate <database> offline before starting a legacy library.");
 }
-const server = createBackloggedServer(store, { accounts: { origin, trustedProxyIp, agentAccess } });
+const server = createBackloggedServer(store, { accounts: { origin, trustedProxyIp, agentAccess, ownerConnector } });
 server.listen(port, host, () => {
   console.info(`Backlogged is listening at ${origin.origin}/`);
 });

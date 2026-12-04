@@ -1,5 +1,7 @@
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
+import { once } from "node:events";
+import { request } from "node:http";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -9,6 +11,7 @@ import { migrateAccounts, personalTables } from "../src/db/accounts.js";
 import { getDb, upsertGame } from "../src/db/index.js";
 import { emptyMetadata } from "../src/types/index.js";
 import { serveAccounts } from "../tests/account-server.js";
+import { createBackloggedServer } from "./app.js";
 import { createSession, hash, sessionCookie, sessionHeader, sessionMarker } from "./account-session.js";
 
 const gameIds = [101, 102, 103, 104];
@@ -271,6 +274,47 @@ test("disabling agents hides key settings and blocks doors and existing keys", a
     assert.equal((await post("/api/actions/library.stats", session)).status, 200);
   } finally {
     await server.close();
+    store.close();
+  }
+});
+
+test("the private connector can use its key without enabling browser or public agents", async () => {
+  const store = getDb(":memory:");
+  migrateAccounts(store, null);
+  const account = Number(store.prepare("INSERT INTO accounts (name) VALUES ('owner')").run().lastInsertRowid);
+  const key = "bl_" + "a".repeat(43);
+  store.prepare("INSERT INTO agent_keys VALUES (?, ?)").run(account, hash(key));
+  const port = 0;
+  const server = createBackloggedServer(store, {
+    accounts: { origin: new URL("https://games.example"), ownerConnector: { peer: "127.0.0.1", host: "bridge.example" } },
+  });
+  server.listen(port, "127.0.0.1");
+  await once(server, "listening");
+  const address = server.address();
+  assert.ok(address && typeof address === "object");
+  const connectorPort = address.port;
+  function post(path: string, host: string, extra: Record<string, string> = {}) {
+    return new Promise<number | undefined>((resolve, reject) => {
+      const req = request({
+        hostname: "127.0.0.1", port: connectorPort, path, method: "POST",
+        headers: { ...credentials, host, authorization: `Bearer ${key}`, ...extra },
+      }, response => {
+        response.resume();
+        response.on("end", () => resolve(response.statusCode));
+      });
+      req.on("error", reject);
+      req.end("{}");
+    });
+  }
+  try {
+    assert.equal(await post("/api/actions/library.stats", "bridge.example"), 200);
+    assert.equal(await post("/api/actions/library.stats", "games.example"), 401);
+    assert.equal(await post("/api/actions/library.stats", "bridge.example", { origin: "https://games.example" }), 403);
+    assert.equal(await post("/mcp", "bridge.example"), 403);
+    assert.equal(await post("/mcp", "games.example"), 404);
+  } finally {
+    server.close();
+    server.closeAllConnections();
     store.close();
   }
 });

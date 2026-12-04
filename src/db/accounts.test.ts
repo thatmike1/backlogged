@@ -47,7 +47,9 @@ test("the seed migration preserves every row, reserves the shelf, and restores a
       assert.equal(typeof owner, "number");
       assert.throws(() => claimLibrary(db, "owner"), /verified/);
       db.prepare("INSERT INTO passkeys VALUES ('credential', ?, X'01', 0)").run(Number(owner));
+      db.prepare("INSERT INTO agent_keys VALUES (?, ?)").run(legacyOwner, "connector-hash");
       claimLibrary(db, "owner");
+      assert.equal(db.prepare("SELECT account_id FROM agent_keys WHERE token_hash = ?").get("connector-hash")?.account_id, owner);
       assert.throws(() => claimLibrary(db, "owner"), /unclaimed/);
       assert.deepEqual(db.prepare("PRAGMA foreign_key_check").all(), []);
       assert.deepEqual(db.prepare("SELECT DISTINCT account_id FROM library").all().map(row => row.account_id), [owner]);

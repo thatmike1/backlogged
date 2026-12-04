@@ -15,6 +15,7 @@ interface DoorOptions extends AccountOptions {
   source?: NonNullable<Parameters<typeof createBackloggedRegistry>[1]>["source"];
   fetchDiscovery?: Parameters<typeof createDiscovery>[1];
   catalogOnly?: boolean;
+  ownerConnector?: { peer: string; host: string };
 }
 
 const agentPaths = new Set(["/api/openapi.json", "/mcp", "/cli/backlogged.mjs", "/skill/SKILL.md", "/actions.js", "/setup"]);
@@ -22,7 +23,7 @@ const agentPaths = new Set(["/api/openapi.json", "/mcp", "/cli/backlogged.mjs", 
 export function accountDoors(store: DatabaseSync, options: DoorOptions) {
   if (!hasAccounts(store)) throw new Error("Run the accounts migration before starting this database.");
   store.exec("PRAGMA secure_delete = ON");
-  const { origin, source, fetchDiscovery, catalogOnly, trustedProxyIp, agentAccess } = options;
+  const { origin, source, fetchDiscovery, catalogOnly, trustedProxyIp, agentAccess, ownerConnector } = options;
   const staticMount = doors(createRegistry([]), {
     name: "backlogged", url: origin.origin, quiet: true, origins: [origin.origin], hosts: [origin.host],
     caller: () => { throw new ActionError(401, "sign_in", "Sign in to continue."); },
@@ -40,8 +41,16 @@ export function accountDoors(store: DatabaseSync, options: DoorOptions) {
     handlers.delete(id);
   });
 
+  function fromConnector(req: IncomingMessage, path: string) {
+    return ownerConnector !== undefined && req.socket.remoteAddress === ownerConnector.peer
+      && req.headers.host === ownerConnector.host && req.headers.origin === undefined
+      && req.method === "POST" && path.startsWith("/api/actions/") && path !== "/api/actions/stream";
+  }
+
   function principal(req: IncomingMessage) {
-    if (req.headers.authorization !== undefined) return agentAccess ? readAgent(store, req) : null;
+    if (req.headers.authorization !== undefined) {
+      return agentAccess || fromConnector(req, req.url ?? "") ? readAgent(store, req) : null;
+    }
     const session = readSession(store, req);
     if (!session) return null;
     // a queued write in an old tab must fail if the shared cookie has switched accounts
@@ -73,7 +82,7 @@ export function accountDoors(store: DatabaseSync, options: DoorOptions) {
     });
     const mount = doors(registry, {
       name: "backlogged", url: origin.origin, quiet: true, maxBody: 32 * 1024,
-      origins: [origin.origin], hosts: [origin.host],
+      origins: [origin.origin], hosts: [origin.host, ...(ownerConnector ? [ownerConnector.host] : [])],
       instructions: "Read and update the signed-in account's game library. Change the library only on request.",
       caller: req => {
         const caller = principal(req);
@@ -97,7 +106,8 @@ export function accountDoors(store: DatabaseSync, options: DoorOptions) {
   }
 
   return async (req: IncomingMessage, res: ServerResponse, path: string, rawPath: string) => {
-    if (req.headers.host !== origin.host || (req.headers.origin !== undefined && req.headers.origin !== origin.origin)) {
+    if (!fromConnector(req, rawPath) &&
+      (req.headers.host !== origin.host || (req.headers.origin !== undefined && req.headers.origin !== origin.origin))) {
       throw new ActionError(403, "foreign_origin", "Open the app at its configured address.");
     }
     if (path.startsWith("/api/auth/")) {

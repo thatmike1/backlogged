@@ -118,6 +118,7 @@ export function claimLibrary(db: DatabaseSync, name: string) {
     for (const table of personalTables) {
       db.prepare(`UPDATE ${table} SET account_id = ? WHERE account_id = ?`).run(target, legacyOwner);
     }
+    db.prepare("UPDATE agent_keys SET account_id = ? WHERE account_id = ?").run(target, legacyOwner);
     db.prepare("DELETE FROM accounts WHERE id = ?").run(legacyOwner);
   });
 }
