@@ -23,8 +23,8 @@ if (trustedProxyIp !== undefined && !isIP(trustedProxyIp)) {
 }
 const agentAccess = process.env.BACKLOGGED_AGENT_ACCESS === "1";
 const connectorPeer = process.env.BACKLOGGED_OWNER_CONNECTOR_IP;
-if (connectorPeer !== undefined && (isIP(connectorPeer) !== 4 || connectorPeer !== host)) {
-  throw new Error("Set BACKLOGGED_OWNER_CONNECTOR_IP to the private IPv4 address the same-host connector uses.");
+if (connectorPeer !== undefined && (isIP(connectorPeer) !== 4 || isIP(host) !== 4)) {
+  throw new Error("Set the owner connector peer and backend bind address to exact IPv4 addresses.");
 }
 const ownerConnector = connectorPeer ? { peer: connectorPeer, host: `${host}:${port}` } : undefined;
 const file = process.env.BACKLOGGED_DB ?? "data/accounts.db";

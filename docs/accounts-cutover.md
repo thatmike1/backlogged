@@ -86,7 +86,7 @@ The current `ccChat-general/projects/backlogged-vps/deploy.sh` targets the legac
    Environment=BACKLOGGED_DB=$db
    Environment=BACKLOGGED_TRUSTED_PROXY_IP=$caddy_ip
    Environment=BACKLOGGED_AGENT_ACCESS=0
-   Environment=BACKLOGGED_OWNER_CONNECTOR_IP=172.18.0.1
+   Environment=BACKLOGGED_OWNER_CONNECTOR_IP=46.224.84.191
    UNIT
    cat > /etc/systemd/system/backlogged-backup.service.d/80-accounts.conf <<UNIT
    [Service]
@@ -112,6 +112,8 @@ The current `ccChat-general/projects/backlogged-vps/deploy.sh` targets the legac
      console.log("Everything game tools can read the reserved shelf.");
    ')
    ```
+
+   The backend binds to the bridge, but the host rewrites the connector source address. The owner connector setting names the peer observed on the backend side of the TCP connection. Recheck both ends with `ss -nt 'sport = :8119 or dport = :8119'` while a local connection is open if routing changes.
 
    The accounts backup directory is owned by `backlogged`. The legacy backup unit failed on Dec 3 and 4 because its destination was root-owned. The first new backup must succeed before moving on.
 
