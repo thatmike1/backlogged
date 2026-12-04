@@ -10,7 +10,7 @@ import { createGuard } from "oneset/doors";
 import { z } from "zod";
 import { transaction } from "../src/db/index.js";
 import { exportAccount } from "./account-export.js";
-import { makeLimit } from "./account-limit.js";
+import { clientIp, makeLimit } from "./account-limit.js";
 import {
   cookie, hash, readSession, revokeSession, sessionCookie, sessionHeader, setCookie, signIn,
 } from "./account-session.js";
@@ -43,6 +43,8 @@ type Pending = Prompt & { expiresAt: number };
 
 export interface AccountOptions {
   origin: URL;
+  trustedProxyIp?: string;
+  agentAccess?: boolean;
   demo?: ReadonlyMap<string, number>;
 }
 
@@ -54,7 +56,7 @@ const invalid = () => new ActionError(400, "passkey_failed", "The passkey could 
 const signedOut = () => new ActionError(401, "sign_in", "Sign in to continue.");
 const unavailable = () => new ActionError(409, "name_taken", "That name is taken. Pick another.");
 
-export function createAuth(db: DatabaseSync, { origin, demo }: AccountOptions, onDelete: (id: number) => void) {
+export function createAuth(db: DatabaseSync, { origin, demo, trustedProxyIp, agentAccess }: AccountOptions, onDelete: (id: number) => void) {
   if (demo && (process.env.NODE_ENV === "production" || origin.origin !== "http://localhost:1374")) {
     throw new Error("Demo sign-in requires the dedicated localhost demo.");
   }
@@ -115,7 +117,8 @@ export function createAuth(db: DatabaseSync, { origin, demo }: AccountOptions, o
   return async (req: IncomingMessage, res: ServerResponse, path: string) => {
     if (req.method === "GET" && path === "/api/auth/session") {
       const session = readSession(db, req);
-      const agentKey = session ? !!db.prepare("SELECT 1 FROM agent_keys WHERE account_id = ?").get(session.id) : false;
+      const agentKey = session && agentAccess
+        ? !!db.prepare("SELECT 1 FROM agent_keys WHERE account_id = ?").get(session.id) : undefined;
       return sendJson(res, 200, {
         user: session && { name: session.name, marker: session.marker, passkey: credentialIds(session.id).length > 0, agentKey },
         ...(demo ? { demos: [...demo.keys()] } : {}),
@@ -125,8 +128,7 @@ export function createAuth(db: DatabaseSync, { origin, demo }: AccountOptions, o
     if (req.method !== "POST") throw new ActionError(405, "method_not_allowed", "Use POST.");
     if (req.headers.origin !== origin.origin) throw new ActionError(403, "foreign_origin", "Open the app and try again.");
     globalLimit("auth");
-    // the socket peer is used deliberately; arbitrary forwarded headers cannot bypass rate limits
-    const peer = req.socket.remoteAddress ?? "unknown";
+    const peer = clientIp(req, trustedProxyIp);
     attemptLimit(peer);
     const input = z.record(z.string(), z.unknown()).safeParse(await guard.readJson(req));
     if (!input.success) throw new ActionError(400, "invalid_body", "Send a JSON object.");
@@ -254,6 +256,7 @@ export function createAuth(db: DatabaseSync, { origin, demo }: AccountOptions, o
       }
       case "/api/auth/agent/create":
       case "/api/auth/agent/revoke": {
+        if (!agentAccess) throw new ActionError(404, "not_found", "Page not found.");
         const session = holder(req);
         accountLimit(String(session.id));
         if (path.endsWith("/revoke")) {

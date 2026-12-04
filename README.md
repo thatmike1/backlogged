@@ -47,6 +47,12 @@ To undo it on a single-library database, stop the server and run `npm run db:und
 
 For a reverse proxy, set `BACKLOGGED_PUBLIC_URL` to the exact HTTPS origin and preserve its Host header. Keep the backend on loopback or a private network via `BACKLOGGED_HOST`. The hostname is the passkey relying-party ID. The old deployment-wide agent and proxy keys must be unset.
 
+Set `BACKLOGGED_TRUSTED_PROXY_IP` to the exact socket IP of a proxy that overwrites incoming `X-Forwarded-For` with a single client IP. The rate limiters use the socket peer for all other requests. Recheck this setting if the proxy moves or changes its forwarding policy.
+
+Agent keys and the MCP, CLI and setup routes are off by default. `BACKLOGGED_AGENT_ACCESS=1` enables per-account keys with library read/write access. The old shared key does not work with account mode.
+
+For the existing VPS, follow the [accounts cutover and rollback runbook](docs/accounts-cutover.md).
+
 Create an agent key in Account and copy it when shown. Send it as `Authorization: Bearer <key>` to the HTTP or MCP door. Create a replacement to rotate it, or revoke it in Account. The [setup page](http://localhost:1370/setup) generates CLI and MCP configuration for the running origin. See the [action contract](server/CONTRACT.md) for inputs and behavior. The account server does not expose bulk metadata backfill.
 
 ## Verification

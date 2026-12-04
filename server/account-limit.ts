@@ -1,4 +1,12 @@
+import type { IncomingMessage } from "node:http";
+import { isIP } from "node:net";
 import { ActionError } from "oneset";
+
+export function clientIp(req: IncomingMessage, trustedProxyIp: string | undefined) {
+  const peer = req.socket.remoteAddress ?? "unknown";
+  const forwarded = req.headers["x-forwarded-for"];
+  return peer === trustedProxyIp && typeof forwarded === "string" && isIP(forwarded) ? forwarded : peer;
+}
 
 /** bounded in-process fixed windows; a full table rejects new keys until the next window */
 export function makeLimit(limit: number, windowMs: number, capacity = 4096) {

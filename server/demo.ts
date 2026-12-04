@@ -58,7 +58,7 @@ for (const { name, games, pick } of profiles) {
 
 const origin = new URL("http://localhost:1374");
 const server = createBackloggedServer(store, {
-  accounts: { origin, demo, catalogOnly: true },
+  accounts: { origin, agentAccess: true, demo, catalogOnly: true },
   source: {
     searchGames: async (query, limit) => searchGames(store, query).slice(0, limit),
     getGameById: async id => getGameByIgdbId(store, id),

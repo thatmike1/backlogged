@@ -9,7 +9,7 @@ import { migrateAccounts, personalTables } from "../src/db/accounts.js";
 import { getDb, upsertGame } from "../src/db/index.js";
 import { emptyMetadata } from "../src/types/index.js";
 import { serveAccounts } from "../tests/account-server.js";
-import { createSession, sessionCookie, sessionHeader, sessionMarker } from "./account-session.js";
+import { createSession, hash, sessionCookie, sessionHeader, sessionMarker } from "./account-session.js";
 
 const gameIds = [101, 102, 103, 104];
 const credentials = { "content-type": "application/json" };
@@ -176,10 +176,10 @@ test("account HTTP, stream, MCP and agent keys stay inside the authenticated lib
     assert.ok(writeLimited);
     assert.equal((await call("library.update", { igdbId: 101, notes: "Alice still private" })).status, 200);
 
-    const limitHeaders = { ...credentials, origin: url, "x-forwarded-for": "spoofer" };
+    const limitHeaders = { ...credentials, origin: url };
     let limited: Response | undefined;
     for (let i = 0; i < 45 && !limited; i++) {
-      const attempt = await fetch(url + "/api/auth/login/options", { method: "POST", headers: limitHeaders, body: "{}" });
+      const attempt = await fetch(url + "/api/auth/login/options", { method: "POST", headers: { ...limitHeaders, "x-forwarded-for": `192.0.2.${i + 1}` }, body: "{}" });
       if (attempt.status === 429) limited = attempt;
       await attempt.text();
     }
@@ -216,5 +216,61 @@ test("erasing an account cascades all personal records while leaving the catalog
     assert.equal(db.prepare("SELECT count(*) AS n FROM games").get()?.n, 2);
   } finally {
     db.close();
+  }
+});
+
+test("auth budgets use Caddy's single client IP and fall back for invalid values", async () => {
+  const store = getDb(":memory:");
+  migrateAccounts(store, null);
+  const server = await serveAccounts(store, {}, { trustedProxyIp: "127.0.0.1" });
+  async function attempt(forwarded: string) {
+    const response = await fetch(server.url + "/api/auth/login/options", {
+      method: "POST",
+      headers: { ...credentials, origin: server.url, "x-forwarded-for": forwarded },
+      body: "{}",
+    });
+    await response.text();
+    return response.status;
+  }
+  try {
+    for (let i = 0; i < 40; i++) assert.equal(await attempt("192.0.2.1"), 200);
+    assert.equal(await attempt("192.0.2.1"), 429);
+    assert.equal(await attempt("2001:db8::1"), 200);
+    for (let i = 0; i < 40; i++) assert.equal(await attempt("192.0.2.1, 192.0.2.2"), 200);
+    assert.equal(await attempt("not-an-ip"), 429);
+  } finally {
+    await server.close();
+    store.close();
+  }
+});
+
+test("disabling agents hides key settings and blocks doors and existing keys", async () => {
+  const store = getDb(":memory:");
+  migrateAccounts(store, null);
+  const account = Number(store.prepare("INSERT INTO accounts (name) VALUES ('owner')").run().lastInsertRowid);
+  const token = createSession(store, account);
+  const key = "bl_existing-key";
+  store.prepare("INSERT INTO agent_keys VALUES (?, ?)").run(account, hash(key));
+  const server = await serveAccounts(store, {}, {});
+  const session = { cookie: `${sessionCookie}=${token}`, [sessionHeader]: sessionMarker(token) };
+  function post(path: string, headers: Record<string, string>) {
+    return fetch(server.url + path, {
+      method: "POST", headers: { ...credentials, origin: server.url, ...headers }, body: "{}",
+    });
+  }
+  try {
+    const view = await fetch(server.url + "/api/auth/session", { headers: session });
+    assert.equal((await view.json()).user.agentKey, undefined);
+    for (const path of ["/setup", "/cli/backlogged.mjs", "/skill/SKILL.md", "/actions.js", "/api/openapi.json"]) {
+      assert.equal((await fetch(server.url + path, { headers: session })).status, 404);
+    }
+    assert.equal((await post("/mcp", session)).status, 404);
+    assert.equal((await post("/api/auth/agent/create", session)).status, 404);
+    assert.equal((await post("/api/auth/agent/revoke", session)).status, 404);
+    assert.equal((await post("/api/actions/library.stats", { authorization: `Bearer ${key}` })).status, 401);
+    assert.equal((await post("/api/actions/library.stats", session)).status, 200);
+  } finally {
+    await server.close();
+    store.close();
   }
 });

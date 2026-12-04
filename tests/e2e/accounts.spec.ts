@@ -84,6 +84,7 @@ test("passkey accounts can fill a shelf, switch on the same browser, export and 
     await signOut(page);
     await expect(tab.getByRole("button", { name: "Sign in with a passkey" })).toBeVisible();
     await expect(tab.getByText("First account private note")).toHaveCount(0);
+    await page.bringToFront();
 
     const credentials = await cdp.send("WebAuthn.getCredentials", first);
     await cdp.send("WebAuthn.removeVirtualAuthenticator", first);

@@ -127,7 +127,7 @@ export function Account({ user }: { user: CurrentUser }) {
       })}>Export my data</button>
     </section>
 
-    <section>
+    {user.agentKey !== undefined && <section>
       <h2>Agent key</h2>
       <p>An agent with this key can read and change your library. Share it only with an agent you trust.</p>
       <div className="account-actions">
@@ -150,7 +150,7 @@ export function Account({ user }: { user: CurrentUser }) {
         <input id="agent-token" readOnly value={key} onFocus={event => event.currentTarget.select()} />
         <a href="/setup">Agent setup instructions</a>
       </div>}
-    </section>
+    </section>}
 
     {user.passkey && <section>
       <h2>Delete account</h2>
@@ -164,5 +164,6 @@ export function Account({ user }: { user: CurrentUser }) {
         <button type="button" className="text-button" disabled={busy} onClick={() => setConfirming(false)}>Cancel</button>
       </div> : <button type="button" className="press-button" onClick={() => setConfirming(true)}>Delete my account</button>}
     </section>}
+    <footer><a href="https://www.igdb.com/">Game data by IGDB</a></footer>
   </main>;
 }

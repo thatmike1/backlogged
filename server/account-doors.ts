@@ -8,7 +8,7 @@ import { createBackloggedRegistry } from "../src/actions.js";
 import { createComparison } from "../src/compare/actions.js";
 import { hasAccounts } from "../src/db/accounts.js";
 import { createAuth, type AccountOptions } from "./account-auth.js";
-import { makeLimit } from "./account-limit.js";
+import { clientIp, makeLimit } from "./account-limit.js";
 import { readAgent, readSession, sessionHeader } from "./account-session.js";
 
 interface DoorOptions extends AccountOptions {
@@ -17,10 +17,12 @@ interface DoorOptions extends AccountOptions {
   catalogOnly?: boolean;
 }
 
+const agentPaths = new Set(["/api/openapi.json", "/mcp", "/cli/backlogged.mjs", "/skill/SKILL.md", "/actions.js", "/setup"]);
+
 export function accountDoors(store: DatabaseSync, options: DoorOptions) {
   if (!hasAccounts(store)) throw new Error("Run the accounts migration before starting this database.");
   store.exec("PRAGMA secure_delete = ON");
-  const { origin, source, fetchDiscovery, catalogOnly } = options;
+  const { origin, source, fetchDiscovery, catalogOnly, trustedProxyIp, agentAccess } = options;
   const staticMount = doors(createRegistry([]), {
     name: "backlogged", url: origin.origin, quiet: true, origins: [origin.origin], hosts: [origin.host],
     caller: () => { throw new ActionError(401, "sign_in", "Sign in to continue."); },
@@ -39,7 +41,7 @@ export function accountDoors(store: DatabaseSync, options: DoorOptions) {
   });
 
   function principal(req: IncomingMessage) {
-    if (req.headers.authorization !== undefined) return readAgent(store, req);
+    if (req.headers.authorization !== undefined) return agentAccess ? readAgent(store, req) : null;
     const session = readSession(store, req);
     if (!session) return null;
     // a queued write in an old tab must fail if the shared cookie has switched accounts
@@ -102,15 +104,14 @@ export function accountDoors(store: DatabaseSync, options: DoorOptions) {
       await auth(req, res, path);
       return true;
     }
-    if (!rawPath.startsWith("/api/actions/") && ![
-      "/api/actions", "/api/openapi.json", "/mcp", "/cli/backlogged.mjs", "/skill/SKILL.md", "/actions.js", "/setup",
-    ].includes(rawPath)) return false;
+    if (agentPaths.has(rawPath) && !agentAccess) throw new ActionError(404, "not_found", "Page not found.");
+    if (!rawPath.startsWith("/api/actions/") && rawPath !== "/api/actions" && !agentPaths.has(rawPath)) return false;
     // the CLI and its installation page are static. schema and action responses require a principal.
     const publicFile = ["/cli/backlogged.mjs", "/actions.js", "/setup"].includes(rawPath) && req.method === "GET";
     const caller = principal(req);
     if (!caller && !publicFile) throw new ActionError(401, "sign_in", "Sign in or send an account's agent key.");
     totalBudget("doors");
-    peerBudget(req.socket.remoteAddress ?? "unknown");
+    peerBudget(clientIp(req, trustedProxyIp));
     if (caller) accountBudget(String(caller.id));
     if (!caller) {
       // these three static routes never call the registry; the empty registry has no actions or jobs
