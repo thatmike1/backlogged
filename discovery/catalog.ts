@@ -107,8 +107,21 @@ function namesMatch(field: string, names: readonly string[], operator: "=" | "~"
     .map((name) => `${field} ${operator} "${name}"`).join(" | ");
 }
 
-function qualityQuery(where?: string, sort = "total_rating") {
-  return `where ${quality()}${where ? ` & (${where})` : ""}; sort ${sort} desc; limit 100;`;
+// discover only suggests games Mike can play on his PC and leaves the oldest catalogue to Recall.
+export const PC_PLATFORM = "PC (Microsoft Windows)";
+const pcPlatformId = 6;
+export const DISCOVER_FROM_YEAR = 2010;
+const discoverFrom = Date.UTC(DISCOVER_FROM_YEAR, 0, 1) / 1000;
+
+export const discoverScope = `platforms = (${pcPlatformId}) & first_release_date >= ${discoverFrom}`;
+
+export function fitsDiscover(game: { platforms: readonly string[]; releaseDate: number | null }) {
+  return game.platforms.includes(PC_PLATFORM) && game.releaseDate !== null && game.releaseDate >= discoverFrom;
+}
+
+function qualityQuery(where?: string, sort = "total_rating", scope?: string) {
+  const filters = [where, scope].filter(Boolean).map((filter) => ` & (${filter})`).join("");
+  return `where ${quality()}${filters}; sort ${sort} desc; limit 100;`;
 }
 
 export function idQuery(ids: readonly number[]) {
@@ -117,15 +130,15 @@ export function idQuery(ids: readonly number[]) {
   return `where id = (${unique.sort((a, b) => a - b).join(",")}); limit ${unique.length};`;
 }
 
-export function genreQuery(genres: readonly string[]) {
+export function genreQuery(genres: readonly string[], scope?: string) {
   const where = namesMatch("genres.name", genres, "~");
-  return where ? qualityQuery(where) : null;
+  return where ? qualityQuery(where, undefined, scope) : null;
 }
 
-export function recentGenreQuery(genres: readonly string[]) {
+export function recentGenreQuery(genres: readonly string[], scope?: string) {
   const where = namesMatch("genres.name", genres, "~");
   const cutoff = Date.UTC(new Date().getUTCFullYear() - 3, 0, 1) / 1000;
-  return where ? qualityQuery(`(${where}) & first_release_date >= ${cutoff}`) : null;
+  return where ? qualityQuery(`(${where}) & first_release_date >= ${cutoff}`, undefined, scope) : null;
 }
 
 export function yearQuery(year: number) {
@@ -134,13 +147,13 @@ export function yearQuery(year: number) {
   return qualityQuery(`first_release_date >= ${start} & first_release_date < ${end}`, "total_rating_count");
 }
 
-export function varietyQuery() {
-  return qualityQuery("total_rating_count < 1500");
+export function varietyQuery(scope?: string) {
+  return qualityQuery("total_rating_count < 1500", undefined, scope);
 }
 
-export function connectionsQuery(franchises: readonly string[], developers: readonly string[]) {
+export function connectionsQuery(franchises: readonly string[], developers: readonly string[], scope?: string) {
   const franchise = namesMatch("franchises.name", franchises);
   const developer = namesMatch("involved_companies.company.name", developers);
   const where = [franchise, developer].filter(Boolean).join(" | ");
-  return where ? qualityQuery(where) : null;
+  return where ? qualityQuery(where, undefined, scope) : null;
 }

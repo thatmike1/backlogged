@@ -9,7 +9,8 @@ import { gameMetadata, type Game, type GameData, type LibraryEntryWithGame } fro
 import { fitTaste, qualityPrior, rankGames, type TastePick, type TasteReason } from "../taste/index.mjs";
 import { FAVORITE_RATING } from "../src/scale.mjs";
 import {
-  catalogDeadline, catalogQuery, connectionsQuery, createCatalog, genreQuery, idQuery, recentGenreQuery, uniqueGames, varietyQuery, yearQuery,
+  catalogDeadline, catalogQuery, connectionsQuery, createCatalog, discoverScope, fitsDiscover, genreQuery, idQuery, recentGenreQuery,
+  uniqueGames, varietyQuery, yearQuery,
   type PublicGame,
 } from "./catalog.js";
 
@@ -91,7 +92,7 @@ function relatedGames(games: readonly PublicGame[]) {
   };
 }
 
-function relatedQueries(games: readonly PublicGame[]) {
+function relatedQueries(games: readonly PublicGame[], scope?: string) {
   // take the first few links from each favorite before taking more from any one game.
   const ids = new Set<number>();
   const rowLength = Math.max(0, ...games.map((game) => game.similarGames.length));
@@ -105,8 +106,8 @@ function relatedQueries(games: readonly PublicGame[]) {
     topFeatures(games, field).slice(0, count).map(({ name }) => name);
   return [
     idQuery([...ids]),
-    connectionsQuery(names("franchises", 8), names("developers", 8)),
-    genreQuery(names("genres", 2)),
+    connectionsQuery(names("franchises", 8), names("developers", 8), scope),
+    genreQuery(names("genres", 2), scope),
   ];
 }
 
@@ -248,10 +249,10 @@ export function createDiscovery(store: DatabaseSync, fetchGames = catalogQuery, 
         const deadline = catalogDeadline();
         // start variety while loading the public details of favorites.
         const loadingFavorites = getFavorites(deadline);
-        const variety = getPool([varietyQuery()], deadline);
+        const variety = getPool([varietyQuery(discoverScope)], deadline);
         const favorites = await loadingFavorites;
         const favoriteGenres = topFeatures(favorites.games, "genres").slice(0, 2).map(({ name }) => name);
-        const related = await getPool([...relatedQueries(favorites.games), recentGenreQuery(favoriteGenres)], deadline);
+        const related = await getPool([...relatedQueries(favorites.games, discoverScope), recentGenreQuery(favoriteGenres, discoverScope)], deadline);
         const broad = await variety;
         const relation = relatedGames(favorites.games);
         const pool = {
@@ -262,7 +263,7 @@ export function createDiscovery(store: DatabaseSync, fetchGames = catalogQuery, 
         };
         const library = db.getLibrary(store, { owner });
         const excluded = exclusions(library, excludeIds);
-        const eligible = (game: PublicGame) => !excluded(game);
+        const eligible = (game: PublicGame) => fitsDiscover(game) && !excluded(game);
         const { games, source } = candidates(pool, eligible, (game) =>
           eligible(game) && (relation(game) > 0 || qualityPrior(game) > 0),
         );
