@@ -7,12 +7,12 @@ import { emptyMetadata, type GameData } from "../src/types/index.js";
 import { createDiscovery } from "./actions.js";
 import { createCatalog, idQuery } from "./catalog.js";
 
-const releaseDate = Date.UTC(2004, 5, 1) / 1000;
+const releaseDate = Date.UTC(2014, 5, 1) / 1000;
 
 function game(igdbId: number, name: string, fields: Partial<GameData> = {}): GameData {
   return {
     igdbId, name, slug: `game-${igdbId}`, summary: null, storyline: null, coverUrl: null, releaseDate,
-    rating: 90, ratingCount: 400, genres: ["Platform"], themes: ["Time travel"], platforms: [], gameModes: [],
+    rating: 90, ratingCount: 400, genres: ["Platform"], themes: ["Time travel"], platforms: ["PC (Microsoft Windows)"], gameModes: [],
     similarGames: [], ...fields,
   };
 }
@@ -30,7 +30,7 @@ const pool = [
   game(206, "Pattern Breaker", { genres: ["Puzzle"], themes: [] }),
   game(207, "Clock Garden 3", { metadata: favoriteMetadata }),
   game(208, "Copper Orbit", { genres: ["Shooter"], metadata: { ...emptyMetadata, developers: ["Studio Copper"] } }),
-  game(209, "Next Year", { releaseDate: Date.UTC(2005, 0, 1) / 1000 }),
+  game(209, "Next Year", { releaseDate: Date.UTC(2015, 0, 1) / 1000 }),
 ];
 const pickResult = z.object({
   ranked: z.array(z.object({
@@ -133,6 +133,25 @@ test("discovery hydrates favorites, excludes saved and rejected titles, and refi
   assert.partialDeepStrictEqual(await action("taste.profile"), { favorites: [], topGenres: [], topThemes: [] });
 });
 
+test("Discover only offers PC games from 2010 on, while Recall still finds console and older games", async (t) => {
+  const consoleOnly = game(301, "Clock Garden Console", { platforms: ["PlayStation 5"], similarGames: [101] });
+  const old = game(302, "Clock Garden 1998", { releaseDate: Date.UTC(1998, 0, 1) / 1000, similarGames: [101] });
+  const fixture = setup((query) => Promise.resolve([...pool, consoleOnly, old]));
+  t.after(() => fixture.store.close());
+  await seed(fixture);
+  const { action, queries } = fixture;
+
+  const picks = pickResult.parse(await action("discovery.get", { limit: 8 }));
+  const shown = [...picks.ranked.map(({ id }) => id), picks.wildcard?.id];
+  assert.ok(shown.length > 1);
+  assert.ok(!shown.includes(301) && !shown.includes(302));
+  assert.ok(queries.some((query) => query.includes("platforms = (6)") && query.includes("first_release_date >= ")));
+
+  const recalled = gamesResult.parse(await action("recall.batch", { mode: "genre", genre: "Platform", limit: 24 }));
+  const recalledIds = recalled.games.map(({ igdbId }) => igdbId);
+  assert.ok(recalledIds.includes(301) && recalledIds.includes(302));
+});
+
 test("Recall selectors enforce filters, exclude rejects, and preserve library swipe and undo behavior", async (t) => {
   const fixture = setup();
   t.after(() => fixture.store.close());
@@ -142,7 +161,7 @@ test("Recall selectors enforce filters, exclude rejects, and preserve library sw
   const genre = { mode: "genre", genre: "platform", excludeIds: [209] };
   const genreBatch = gamesResult.parse(await action("recall.batch", genre));
   assert.deepEqual(genreBatch.games.map(({ igdbId }) => igdbId), [202, 207]);
-  const yearBatch = gamesResult.parse(await action("recall.batch", { mode: "year", year: 2004 }));
+  const yearBatch = gamesResult.parse(await action("recall.batch", { mode: "year", year: 2014 }));
   assert.deepEqual(yearBatch.games.map(({ igdbId }) => igdbId), [202, 206, 207, 208]);
   const favorites = gamesResult.parse(await action("recall.batch", { mode: "favorites" }));
   assert.deepEqual(favorites.games.map(({ igdbId }) => igdbId), [202, 207, 208, 209]);
@@ -201,7 +220,7 @@ test("live candidates are filtered against library changes made while their requ
   const { action, store } = setup(() => promise);
   t.after(() => store.close());
 
-  const batch = action("recall.batch", { mode: "year", year: 2004 });
+  const batch = action("recall.batch", { mode: "year", year: 2014 });
   await action("library.add", { igdbId: 202, status: "played", userRating: 7 });
   resolve(pool);
   const result = gamesResult.parse(await batch);
@@ -213,12 +232,12 @@ test("IGDB failure reports cached matches or a transparent empty result", async 
   const { store, action } = setup(async () => { throw new Error("IGDB failed"); });
   t.after(() => store.close());
   db.upsertGame(store, game(301, "Saved Metadata"));
-  const cached = gamesResult.parse(await action("recall.batch", { mode: "year", year: 2004 }));
+  const cached = gamesResult.parse(await action("recall.batch", { mode: "year", year: 2014 }));
   assert.deepEqual(cached.games, [{ igdbId: 301 }]);
   assert.equal(cached.source, "cache");
   assert.match(cached.message ?? "", /Showing the games available/);
 
-  const missing = gamesResult.parse(await action("recall.batch", { mode: "year", year: 2003 }));
+  const missing = gamesResult.parse(await action("recall.batch", { mode: "year", year: 2013 }));
   assert.deepEqual(missing.games, []);
   assert.equal(missing.source, "unavailable");
   assert.match(missing.message ?? "", /no matching games in the cache/);
