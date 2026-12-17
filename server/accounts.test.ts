@@ -318,3 +318,48 @@ test("the private connector can use its key without enabling browser or public a
     store.close();
   }
 });
+
+test("a long note can be edited and a removed game restored through the account doors", async () => {
+  const store = getDb(":memory:");
+  migrateAccounts(store, null);
+  const account = Number(store.prepare("INSERT INTO accounts (name) VALUES ('noter')").run().lastInsertRowid);
+  const token = createSession(store, account);
+  const headers = { cookie: `${sessionCookie}=${token}`, [sessionHeader]: sessionMarker(token) };
+  for (const id of [201, 202, 203]) upsertGame(store, {
+    ...emptyMetadata, igdbId: id, name: `Note Game ${id}`, slug: `note-game-${id}`, releaseDate: null,
+    summary: null, storyline: null, coverUrl: null, rating: null, ratingCount: null,
+    genres: [], themes: [], platforms: [], gameModes: [], similarGames: [],
+  });
+  const server = await serveAccounts(store, { fetchDiscovery: async () => [] });
+  const call = (name: string, input: object) => fetch(`${server.url}/api/actions/${name}`, {
+    method: "POST", headers: { ...credentials, origin: server.url, ...headers }, body: JSON.stringify(input),
+  });
+  try {
+    // the rating panel sends the replacement and, as its conflict guard, the note it opened with
+    const long = "a".repeat(17_000);
+    const added = await (await call("library.add", { igdbId: 201, status: "played", notes: long })).json();
+    const edited = await call("library.update", {
+      igdbId: 201, notes: long.slice(0, -1) + "b", expected: { id: added.result.id, notes: long },
+    });
+    assert.equal(edited.status, 200, await edited.clone().text());
+
+    // the longest valid note in two-byte characters still round-trips through Remove and Undo
+    const wide = "ř".repeat(20_000);
+    await call("library.add", { igdbId: 202, status: "played", notes: wide });
+    const removed = (await (await call("library.remove", { igdbId: 202, returnSnapshot: true })).json()).result;
+    const restored = await call("library.restore", { igdbId: 202, snapshot: removed.snapshot });
+    assert.equal(restored.status, 200, await restored.clone().text());
+
+    // a note longer than the editor allows can only come from the old single-library build. Remove refuses rather
+    // than delete a game its own Undo could not put back
+    const gameId = store.prepare("SELECT id FROM games WHERE igdb_id = 203").get()?.id;
+    store.prepare("INSERT INTO library (account_id, game_id, status, notes) VALUES (?, ?, 'played', ?)")
+      .run(account, Number(gameId), "c".repeat(20_001));
+    const refused = await call("library.remove", { igdbId: 203, returnSnapshot: true });
+    assert.equal(refused.status, 422);
+    assert.match((await refused.json()).error.message, /note.*20,000/);
+    assert.ok(store.prepare("SELECT 1 FROM library WHERE game_id = ?").get(Number(gameId)));
+  } finally {
+    await server.close();
+  }
+});

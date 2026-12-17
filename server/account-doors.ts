@@ -81,7 +81,9 @@ export function accountDoors(store: DatabaseSync, options: DoorOptions) {
       extend: () => [...discovery.actions, ...createComparison(store, Math.random, id)],
     });
     const mount = doors(registry, {
-      name: "backlogged", url: origin.origin, quiet: true, maxBody: 32 * 1024,
+      // the largest valid request is an update carrying a 20,000-character note twice (the new one and the one it
+      // replaces, as its conflict guard), at up to 6 JSON bytes a character
+      name: "backlogged", url: origin.origin, quiet: true, maxBody: 256 * 1024,
       origins: [origin.origin], hosts: [origin.host, ...(ownerConnector ? [ownerConnector.host] : [])],
       instructions: "Read and update the signed-in account's game library. Change the library only on request.",
       caller: req => {

@@ -8,10 +8,11 @@ import { emptyMetadata, gameProgress, gameStatus, recommendationResponse, type G
 const igdbId = z.number().int().positive().describe("IGDB game ID");
 const idInput = z.strictObject({ igdbId });
 const rating = z.number().min(1).max(10);
+const noteLimit = 20_000;
 const libraryFields = z.strictObject({
   status: gameStatus,
   userRating: rating.nullable(),
-  notes: z.string().max(20_000).nullable(),
+  notes: z.string().max(noteLimit).nullable(),
   progress: gameProgress.nullable(),
   hoursPlayed: z.number().nonnegative().nullable(),
 });
@@ -126,6 +127,10 @@ export function createBackloggedRegistry(
         const entry = game ? db.getLibraryEntry(store, game.id, owner) : null;
         checkExpected(entry, expectedEntry);
         if (!entry || !game) return { removed: false };
+        // only the old single-library build saved longer notes; Restore would refuse this snapshot
+        if (returnSnapshot && (entry.notes?.length ?? 0) > noteLimit) {
+          throw new ActionError(422, "note_too_long", "This game's note is over 20,000 characters, so removing it could not be undone. Shorten the note, then remove the game.");
+        }
         db.removeFromLibrary(store, game.id, owner);
         const { gameId: _gameId, ...snapshot } = entry;
         return returnSnapshot ? { removed: true, snapshot } : { removed: true };
