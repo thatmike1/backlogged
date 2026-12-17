@@ -19,9 +19,10 @@ Add `TWITCH_CLIENT_ID` and `TWITCH_CLIENT_SECRET` to an ignored `.env` for live 
 
 ## Move a single-library database
 
-Stop every writer before migrating a runtime copy. The command creates a private SQLite snapshot beside the file and keeps the original shelf reserved until the operator explicitly assigns it.
+Stop every writer before migrating a runtime copy. The command creates a private SQLite snapshot beside the file and keeps the original shelf reserved until the operator explicitly assigns it. It refuses, changing nothing, a library that has not yet run the rating shift and the drifted-not-dropped move. Prepare such a file first: `prepare` runs those migrations, each of which writes its own snapshot beside the file.
 
 ```sh
+npm run db:accounts -- prepare path/to/runtime.db
 npm run db:accounts -- migrate path/to/runtime.db
 ```
 

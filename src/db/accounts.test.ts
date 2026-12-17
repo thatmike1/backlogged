@@ -1,16 +1,19 @@
 import assert from "node:assert/strict";
-import { copyFileSync, mkdtempSync, rmSync, statSync } from "node:fs";
+import { copyFileSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { claimLibrary, legacyOwner, migrateAccounts, restorePreAccounts } from "./accounts.js";
-import { openExisting } from "./index.js";
+import { addToLibrary, getDb, openExisting, upsertGame } from "./index.js";
+import { emptyMetadata } from "../types/index.js";
 
 test("the seed migration preserves every row, reserves the shelf, and restores a legacy copy", () => {
   const dir = mkdtempSync(join(tmpdir(), "backlogged-accounts-"));
   try {
     const path = join(dir, "seed-copy.db");
     copyFileSync(new URL("../../backlogged.db", import.meta.url), path);
+    // the seed predates the drifted-not-dropped migration; a normal open prepares it, as the guard asks
+    getDb(path).close();
     const db = openExisting(path);
     try {
       // the published seed has no votes, so add one alongside a category link
@@ -65,6 +68,43 @@ test("the seed migration preserves every row, reserves the shelf, and restores a
       }
     } finally {
       db.close();
+    }
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("the migration refuses a legacy library that skipped its rating migrations, and leaves it untouched", () => {
+  const dir = mkdtempSync(join(tmpdir(), "backlogged-accounts-"));
+  try {
+    const path = join(dir, "legacy.db");
+    const legacy = getDb(path);
+    const id = upsertGame(legacy, {
+      ...emptyMetadata, igdbId: 9001, name: "Synthetic Lantern", slug: "synthetic-lantern", summary: null, storyline: null,
+      coverUrl: null, releaseDate: null, rating: null, ratingCount: null, genres: [], themes: [], platforms: [], gameModes: [], similarGames: [],
+    });
+    addToLibrary(legacy, id, "played", { userRating: 10 });
+    // a file last written by the old single-library build: neither data migration has run on it
+    legacy.exec("DELETE FROM migrations; DELETE FROM rating_shift;");
+    legacy.close();
+
+    const before = readFileSync(path);
+    const db = openExisting(path);
+    try {
+      assert.throws(() => migrateAccounts(db, path), /rating-shift.*drifted-not-dropped[\s\S]*prepare/);
+    } finally {
+      db.close();
+    }
+    assert.deepEqual(readFileSync(path), before);
+    assert.deepEqual(readdirSync(dir), ["legacy.db"]);
+
+    getDb(path).close();
+    const prepared = openExisting(path);
+    try {
+      assert.ok(migrateAccounts(prepared, path)?.snapshot);
+      assert.equal(prepared.prepare("SELECT user_rating FROM library").get()?.user_rating, 9);
+    } finally {
+      prepared.close();
     }
   } finally {
     rmSync(dir, { recursive: true, force: true });

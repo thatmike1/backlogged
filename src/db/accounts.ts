@@ -60,11 +60,28 @@ function scopedTable(table: typeof personalTables[number]) {
   ); CREATE INDEX ${table}_account ON ${table}(account_id);`;
 }
 
+// data migrations a single-library open runs; an account library would freeze whatever scale the file is on
+const legacyDataMigrations = ["rating-shift", "drifted-not-dropped"] as const;
+
+function refuseUnpreparedLegacy(db: DatabaseSync) {
+  const has = (name: string) => Boolean(db.prepare("SELECT 1 FROM sqlite_schema WHERE name = ?").get(name));
+  if (!has("library")) return;
+  const done = has("migrations")
+    ? new Set(db.prepare("SELECT name FROM migrations").all().map(row => String(row.name)))
+    : new Set<string>();
+  const missing = legacyDataMigrations.filter(name => !done.has(name));
+  if (missing.length) {
+    throw new Error(`This library has not run ${missing.join(" and ")}, so its ratings are still on the old scale. `
+      + "Nothing was changed. Run npm run db:accounts -- prepare <database> first, then migrate.");
+  }
+}
+
 /** run offline on a runtime database. the reserved owner has no credentials until an operator binds it */
 export function migrateAccounts(db: DatabaseSync, filename: string | null) {
   if (hasAccounts(db)) return null;
   return transaction(db, () => {
     if (hasAccounts(db)) return null;
+    refuseUnpreparedLegacy(db);
     // under the writer lock a second, read-only connection can snapshot the exact committed state
     const source = filename ? openExisting(filename, { readOnly: true }) : null;
     let snapshot: string | null = null;
