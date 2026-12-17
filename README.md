@@ -52,6 +52,8 @@ Set `BACKLOGGED_TRUSTED_PROXY_IP` to the exact socket IP of a proxy that overwri
 
 Agent keys and the MCP, CLI and setup routes are off by default. `BACKLOGGED_AGENT_ACCESS=1` enables per-account keys with library read/write access. The old shared key does not work with account mode.
 
+On start the account server adds any personal table a newer release introduced (`library_settings`, which holds the year Discover starts from) to an existing account database. It only creates empty tables, never changes existing rows, and does nothing on a database that already has them. The release before it ignores the extra table, so rolling back needs no database step.
+
 For the existing VPS, follow the [accounts cutover and rollback runbook](docs/accounts-cutover.md).
 
 Create an agent key in Account and copy it when shown. Send it as `Authorization: Bearer <key>` to the HTTP or MCP door. Create a replacement to rotate it, or revoke it in Account. The [setup page](http://localhost:1370/setup) generates CLI and MCP configuration for the running origin. See the [action contract](server/CONTRACT.md) for inputs and behavior. The account server does not expose bulk metadata backfill.
