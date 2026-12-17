@@ -387,7 +387,7 @@ export function createDiscovery(store: DatabaseSync, fetchGames = catalogQuery, 
         const { games, source } = candidates(pool, matches);
         games.sort((a, b) => relation(b) - relation(a) || byQuality(a, b));
         const empty = input.mode === "favorites" && !favorites.games.length
-          ? "Rate a played or playing game 8 or higher to recall games connected to your favorites."
+          ? `Rate a played or playing game ${FAVORITE_RATING} or higher to recall games connected to your favorites.`
           : "No new games match this Recall selection.";
         return {
           games: games.slice(0, limit),
@@ -407,7 +407,7 @@ export function createDiscovery(store: DatabaseSync, fetchGames = catalogQuery, 
         const order = { played: 0, playing: 1, dropped: 2, backlog: 3 } as Partial<Record<LibraryEntryWithGame["status"], number>>;
         const queue = db.getLibrary(store, { owner }).filter(({ userRating, status, game }) =>
           userRating === null && order[status] !== undefined && !skip.has(game.igdbId))
-          .sort((a, b) => order[a.status]! - order[b.status]! || b.updatedAt.localeCompare(a.updatedAt) || b.id - a.id);
+          .sort((a, b) => order[a.status]! - order[b.status]! || (b.updatedAt ?? "").localeCompare(a.updatedAt ?? "") || b.id - a.id);
         const counts = { rate: 0, clarify: 0 };
         for (const { status } of queue) counts[status === "backlog" ? "clarify" : "rate"]++;
         return {

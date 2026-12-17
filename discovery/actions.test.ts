@@ -6,6 +6,7 @@ import * as db from "../src/db/index.js";
 import { emptyMetadata, type GameData } from "../src/types/index.js";
 import { createDiscovery } from "./actions.js";
 import { createCatalog, idQuery } from "./catalog.js";
+import { FAVORITE_RATING } from "../src/scale.mjs";
 
 const releaseDate = Date.UTC(2014, 5, 1) / 1000;
 
@@ -313,4 +314,26 @@ test("cached picks remain saveable and move into the related library lane withou
     .parse(await fixture.action("discovery.fit", target));
   assert.ok(fit.relatedLibraryIds.includes(202));
   assert.ok(!fit.similar.some(({ igdbId }) => igdbId === 202));
+});
+
+test("Unrated still opens after restoring games whose snapshot has no timestamps, and Recall's hint names the favorite rating", async (t) => {
+  const fixture = setup();
+  t.after(() => fixture.store.close());
+  const { action } = fixture;
+  const empty = gamesResult.parse(await action("recall.batch", { mode: "favorites" }));
+  assert.match(empty.message ?? "", new RegExp(`${FAVORITE_RATING} or higher`));
+
+  await seed(fixture);
+  const snapshot = {
+    status: "played", userRating: null, notes: null, hoursPlayed: null,
+    startedAt: null, completedAt: null, createdAt: null, updatedAt: null,
+  };
+  for (const igdbId of [206, 208]) {
+    await action("library.add", { igdbId, status: "backlog" });
+    await action("library.remove", { igdbId });
+    await action("library.restore", { igdbId, snapshot: { ...snapshot, id: 900 + igdbId } });
+  }
+  const unrated = z.object({ entries: z.array(z.object({ game: z.object({ igdbId: z.number() }), updatedAt: z.string() })) })
+    .parse(await action("recall.unrated", {}));
+  assert.deepEqual(unrated.entries.map(({ game }) => game.igdbId).sort(), [204, 206, 208]);
 });

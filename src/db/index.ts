@@ -393,7 +393,7 @@ export function restoreLibraryEntry(db: DatabaseSync, gameId: number, entry: Lib
   // a client-supplied row id must not probe or occupy another account’s ids
   const restored = db.prepare(`
     INSERT INTO library (${scope.column}id, game_id, status, user_rating, notes, progress, hours_played, started_at, completed_at, created_at, updated_at)
-    VALUES (${scope.value}?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    VALUES (${scope.value}?, ?, ?, ?, ?, ?, ?, ?, ?, coalesce(?, CURRENT_TIMESTAMP), coalesce(?, CURRENT_TIMESTAMP))
     ON CONFLICT DO NOTHING
   `).run(owner === undefined ? entry.id : null, gameId, entry.status, entry.userRating, entry.notes, entry.progress ?? null, entry.hoursPlayed,
     entry.startedAt, entry.completedAt, entry.createdAt, entry.updatedAt);
