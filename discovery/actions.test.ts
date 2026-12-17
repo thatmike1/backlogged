@@ -134,7 +134,7 @@ test("discovery hydrates favorites, excludes saved and rejected titles, and refi
   assert.partialDeepStrictEqual(await action("taste.profile"), { favorites: [], topGenres: [], topThemes: [] });
 });
 
-test("Discover only offers PC games from 2010 on, while Recall still finds console and older games", async (t) => {
+test("Discover only offers PC games from his chosen year on, 2000 unless he changed it, while Recall still finds console and older games", async (t) => {
   const consoleOnly = game(301, "Clock Garden Console", { platforms: ["PlayStation 5"], similarGames: [101] });
   const old = game(302, "Clock Garden 1998", { releaseDate: Date.UTC(1998, 0, 1) / 1000, similarGames: [101] });
   const fixture = setup((query) => Promise.resolve([...pool, consoleOnly, old]));
@@ -148,9 +148,27 @@ test("Discover only offers PC games from 2010 on, while Recall still finds conso
   assert.ok(!shown.includes(301) && !shown.includes(302));
   assert.ok(queries.some((query) => query.includes("platforms = (6)") && query.includes("first_release_date >= ")));
 
+  assert.ok(queries.some((query) => query.includes(`first_release_date >= ${Date.UTC(2000, 0, 1) / 1000}`)));
+
   const recalled = gamesResult.parse(await action("recall.batch", { mode: "genre", genre: "Platform", limit: 24 }));
   const recalledIds = recalled.games.map(({ igdbId }) => igdbId);
   assert.ok(recalledIds.includes(301) && recalledIds.includes(302));
+
+  const settings = z.strictObject({ fromYear: z.number() });
+  assert.deepEqual(settings.parse(await action("discovery.settings")), { fromYear: 2000 });
+  assert.deepEqual(settings.parse(await action("discovery.configure", { fromYear: 1995 })), { fromYear: 1995 });
+  assert.deepEqual(settings.parse(await action("discovery.settings")), { fromYear: 1995 });
+  const older = pickResult.parse(await action("discovery.get", { limit: 8 }));
+  assert.ok([...older.ranked.map(({ id }) => id), older.wildcard?.id].includes(302));
+  assert.ok(!older.ranked.some(({ id }) => id === 301) && older.wildcard?.id !== 301);
+
+  await action("discovery.configure", { fromYear: 2015 });
+  const newer = pickResult.parse(await action("discovery.get", { limit: 8 }));
+  assert.deepEqual([...newer.ranked.map(({ id }) => id), newer.wildcard?.id].filter(Boolean), [209]);
+  for (const fromYear of [1969, new Date().getUTCFullYear() + 1, 2001.5]) {
+    await assert.rejects(action("discovery.configure", { fromYear }), { code: "invalid_input" });
+  }
+  await assert.rejects(action("discovery.configure", {}), { code: "invalid_input" });
 });
 
 test("Recall selectors enforce filters, exclude rejects, and preserve library swipe and undo behavior", async (t) => {

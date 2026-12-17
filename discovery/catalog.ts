@@ -107,16 +107,20 @@ function namesMatch(field: string, names: readonly string[], operator: "=" | "~"
     .map((name) => `${field} ${operator} "${name}"`).join(" | ");
 }
 
-// discover only suggests games Mike can play on his PC and leaves the oldest catalogue to Recall.
+// discover only suggests games playable on PC, first released in or after the year the library chose; older games
+// are left to Recall
 export const PC_PLATFORM = "PC (Microsoft Windows)";
 const pcPlatformId = 6;
-export const DISCOVER_FROM_YEAR = 2010;
-const discoverFrom = Date.UTC(DISCOVER_FROM_YEAR, 0, 1) / 1000;
+export const DISCOVER_FROM_YEAR = 2000;
+export const DISCOVER_EARLIEST_YEAR = 1970;
+const yearStart = (year: number) => Date.UTC(year, 0, 1) / 1000;
 
-export const discoverScope = `platforms = (${pcPlatformId}) & first_release_date >= ${discoverFrom}`;
+export function discoverScope(fromYear: number) {
+  return `platforms = (${pcPlatformId}) & first_release_date >= ${yearStart(fromYear)}`;
+}
 
-export function fitsDiscover(game: { platforms: readonly string[]; releaseDate: number | null }) {
-  return game.platforms.includes(PC_PLATFORM) && game.releaseDate !== null && game.releaseDate >= discoverFrom;
+export function fitsDiscover(game: { platforms: readonly string[]; releaseDate: number | null }, fromYear: number) {
+  return game.platforms.includes(PC_PLATFORM) && game.releaseDate !== null && game.releaseDate >= yearStart(fromYear);
 }
 
 function qualityQuery(where?: string, sort = "total_rating", scope?: string) {

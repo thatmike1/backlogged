@@ -102,6 +102,10 @@ test("account HTTP, stream, MCP and agent keys stay inside the authenticated lib
       assert.doesNotMatch(JSON.stringify(bobData), /Alice private|Alice only recommendation/);
     }
 
+    assert.deepEqual(await result(await call("discovery.configure", { fromYear: 2005 })), { fromYear: 2005 });
+    assert.deepEqual(await result(await call("discovery.settings", {}, bob)), { fromYear: 2000 });
+    assert.deepEqual(await result(await call("discovery.settings")), { fromYear: 2005 });
+
     assert.equal((await call("game.backfill", {}, bob)).status, 404);
     assert.equal((await call("job.get", { id: "another-job" }, bob)).status, 404);
     const exportResponse = await post("/api/auth/export", {}, bob);

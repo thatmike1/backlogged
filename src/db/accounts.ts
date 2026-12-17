@@ -9,7 +9,7 @@ const migration = "accounts-v1";
 export const legacyOwner = 1;
 
 export const personalTables = [
-  "library", "categories", "game_categories", "comparisons", "recommendation_log", "rating_shift",
+  "library", "categories", "game_categories", "comparisons", "recommendation_log", "rating_shift", "library_settings",
 ] as const;
 
 const accountSchema = `
@@ -51,9 +51,11 @@ function scopedTable(table: typeof personalTables[number]) {
     .replace("name TEXT UNIQUE NOT NULL", "name TEXT NOT NULL")
     .replace("PRIMARY KEY (game_id, category_id)", `PRIMARY KEY (account_id, game_id, category_id),
       FOREIGN KEY (account_id, category_id) REFERENCES categories(account_id, id) ON DELETE CASCADE`)
-    .replace("library_id INTEGER PRIMARY KEY", "library_id INTEGER NOT NULL");
+    .replace("library_id INTEGER PRIMARY KEY", "library_id INTEGER NOT NULL")
+    .replace("name TEXT PRIMARY KEY", "name TEXT NOT NULL");
   const extra = table === "categories" ? ", UNIQUE(account_id, name), UNIQUE(account_id, id)"
-    : table === "rating_shift" ? ", PRIMARY KEY(account_id, library_id)" : "";
+    : table === "rating_shift" ? ", PRIMARY KEY(account_id, library_id)"
+    : table === "library_settings" ? ", PRIMARY KEY(account_id, name)" : "";
   return `CREATE TABLE ${table} (
     account_id INTEGER NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
     ${columns}${extra}
@@ -117,6 +119,19 @@ export function migrateAccounts(db: DatabaseSync, filename: string | null) {
     if (db.prepare("PRAGMA foreign_key_check").get()) throw new Error("Accounts migration failed foreign key checks.");
     db.prepare("INSERT INTO migrations (name, state) VALUES (?, 'applied')").run(migration);
     return { snapshot };
+  });
+}
+
+/**
+ * add the personal tables introduced after an account database was migrated (library_settings, 17 Dec 2026).
+ * idempotent, and it only creates empty tables, so the account server runs it on every start
+ */
+export function upgradeAccounts(db: DatabaseSync) {
+  if (!hasAccounts(db)) return;
+  const missing = () => personalTables.filter(table => !db.prepare("SELECT 1 FROM sqlite_schema WHERE name = ?").get(table));
+  if (!missing().length) return;
+  transaction(db, () => {
+    for (const table of missing()) db.exec(scopedTable(table));
   });
 }
 

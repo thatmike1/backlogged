@@ -3,8 +3,8 @@ import { copyFileSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync 
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
-import { claimLibrary, legacyOwner, migrateAccounts, restorePreAccounts } from "./accounts.js";
-import { addToLibrary, getDb, openExisting, upsertGame } from "./index.js";
+import { claimLibrary, legacyOwner, migrateAccounts, personalTables, restorePreAccounts, upgradeAccounts } from "./accounts.js";
+import { addToLibrary, getDb, getLibrarySetting, openExisting, setLibrarySetting, upsertGame } from "./index.js";
 import { emptyMetadata } from "../types/index.js";
 
 test("the seed migration preserves every row, reserves the shelf, and restores a legacy copy", () => {
@@ -105,6 +105,47 @@ test("the migration refuses a legacy library that skipped its rating migrations,
       assert.equal(prepared.prepare("SELECT user_rating FROM library").get()?.user_rating, 9);
     } finally {
       prepared.close();
+    }
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("an account database from before library settings gains the table on upgrade, keeping every row", () => {
+  const dir = mkdtempSync(join(tmpdir(), "backlogged-accounts-"));
+  try {
+    const path = join(dir, "accounts.db");
+    const store = getDb(path);
+    migrateAccounts(store, null);
+    const owner = Number(store.prepare("INSERT INTO accounts (name) VALUES ('synthetic')").run().lastInsertRowid);
+    const id = upsertGame(store, {
+      ...emptyMetadata, igdbId: 9003, name: "Synthetic Orchard", slug: "synthetic-orchard", summary: null, storyline: null,
+      coverUrl: null, releaseDate: null, rating: null, ratingCount: null, genres: [], themes: [], platforms: [], gameModes: [], similarGames: [],
+    });
+    addToLibrary(store, id, "played", { userRating: 8, notes: "kept" }, owner);
+    // the live release migrated before the table existed
+    store.exec("DROP TABLE library_settings");
+    store.close();
+
+    const before = openExisting(path);
+    const rows = (db: typeof before) => personalTables.filter(table => table !== "library_settings")
+      .map(table => db.prepare(`SELECT * FROM ${table}`).all());
+    const expected = rows(before);
+    upgradeAccounts(before);
+    upgradeAccounts(before);
+    before.close();
+
+    const after = openExisting(path);
+    try {
+      assert.deepEqual(rows(after), expected);
+      setLibrarySetting(after, "discover_from_year", "2003", owner);
+      setLibrarySetting(after, "discover_from_year", "2004", owner);
+      assert.equal(getLibrarySetting(after, "discover_from_year", owner), "2004");
+      assert.throws(() => setLibrarySetting(after, "discover_from_year", "2004", owner + 1), /FOREIGN KEY/);
+      after.prepare("DELETE FROM accounts WHERE id = ?").run(owner);
+      assert.equal(after.prepare("SELECT count(*) AS n FROM library_settings").get()?.n, 0);
+    } finally {
+      after.close();
     }
   } finally {
     rmSync(dir, { recursive: true, force: true });

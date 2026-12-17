@@ -9,12 +9,14 @@ import { gameMetadata, type Game, type GameData, type LibraryEntryWithGame } fro
 import { fitTaste, qualityPrior, rankGames, type TastePick, type TasteReason } from "../taste/index.mjs";
 import { FAVORITE_RATING } from "../src/scale.mjs";
 import {
-  catalogDeadline, catalogQuery, connectionsQuery, createCatalog, discoverScope, fitsDiscover, genreQuery, idQuery, recentGenreQuery,
+  catalogDeadline, catalogQuery, connectionsQuery, createCatalog, DISCOVER_EARLIEST_YEAR, DISCOVER_FROM_YEAR, discoverScope,
+  fitsDiscover, genreQuery, idQuery, recentGenreQuery,
   uniqueGames, varietyQuery, yearQuery,
   type PublicGame,
 } from "./catalog.js";
 
 const gameId = z.number().int().positive();
+const discoverYear = z.number().int().min(DISCOVER_EARLIEST_YEAR).refine(year => year <= new Date().getUTCFullYear(), "Pick a year no later than this one.");
 const selection = {
   limit: z.number().int().min(1).max(24).optional(),
   excludeIds: z.array(gameId).max(500).optional(),
@@ -148,6 +150,11 @@ function poolStatus(live: boolean, cached: boolean) {
 
 export function createDiscovery(store: DatabaseSync, fetchGames = catalogQuery, owner?: number, catalog = createCatalog(fetchGames)) {
 
+  function discoverFromYear() {
+    const stored = discoverYear.safeParse(Number(db.getLibrarySetting(store, "discover_from_year", owner)));
+    return stored.success ? stored.data : DISCOVER_FROM_YEAR;
+  }
+
   function exclusions(library: LibraryEntryWithGame[], extra: readonly number[] = []) {
     const rejected = db.getRejectedGameIds(store, owner).flatMap(gameId => db.getGameById(store, gameId) ?? []);
     // an excluded wildcard or Recall card should also suppress its other editions.
@@ -246,13 +253,15 @@ export function createDiscovery(store: DatabaseSync, fetchGames = catalogQuery, 
       mutates: false,
       input: z.strictObject(selection),
       run: async ({ limit = 5, excludeIds }) => {
+        const fromYear = discoverFromYear();
+        const scope = discoverScope(fromYear);
         const deadline = catalogDeadline();
         // start variety while loading the public details of favorites.
         const loadingFavorites = getFavorites(deadline);
-        const variety = getPool([varietyQuery(discoverScope)], deadline);
+        const variety = getPool([varietyQuery(scope)], deadline);
         const favorites = await loadingFavorites;
         const favoriteGenres = topFeatures(favorites.games, "genres").slice(0, 2).map(({ name }) => name);
-        const related = await getPool([...relatedQueries(favorites.games, discoverScope), recentGenreQuery(favoriteGenres, discoverScope)], deadline);
+        const related = await getPool([...relatedQueries(favorites.games, scope), recentGenreQuery(favoriteGenres, scope)], deadline);
         const broad = await variety;
         const relation = relatedGames(favorites.games);
         const pool = {
@@ -263,7 +272,7 @@ export function createDiscovery(store: DatabaseSync, fetchGames = catalogQuery, 
         };
         const library = db.getLibrary(store, { owner });
         const excluded = exclusions(library, excludeIds);
-        const eligible = (game: PublicGame) => fitsDiscover(game) && !excluded(game);
+        const eligible = (game: PublicGame) => fitsDiscover(game, fromYear) && !excluded(game);
         const { games, source } = candidates(pool, eligible, (game) =>
           eligible(game) && (relation(game) > 0 || qualityPrior(game) > 0),
         );
@@ -278,6 +287,25 @@ export function createDiscovery(store: DatabaseSync, fetchGames = catalogQuery, 
           source,
           message: message(pool.incomplete, ranked.ranked.length > 0, "No new games found in the current discovery pool."),
         };
+      },
+    }),
+    defineAction({
+      name: "discovery.settings",
+      area: "discovery",
+      summary: `Read the release year Discover starts from. Discover only offers PC games first released in or after it; ${DISCOVER_FROM_YEAR} until changed.`,
+      mutates: false,
+      input: z.strictObject({}),
+      run: () => ({ fromYear: discoverFromYear() }),
+    }),
+    defineAction({
+      name: "discovery.configure",
+      area: "discovery",
+      summary: "Set the release year Discover starts from, for this library. Recall is not affected.",
+      mutates: true,
+      input: z.strictObject({ fromYear: discoverYear }),
+      run: ({ fromYear }) => {
+        db.setLibrarySetting(store, "discover_from_year", String(fromYear), owner);
+        return { fromYear };
       },
     }),
     defineAction({

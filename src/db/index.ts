@@ -732,6 +732,20 @@ export function gamesForBackfill(db: DatabaseSync, limit: number, refresh: boole
 /**
  * get games that were rejected (to avoid recommending again)
  */
+/** a library preference by name, or null when the library never set it */
+export function getLibrarySetting(db: DatabaseSync, name: string, owner?: number): string | null {
+  const row = db.prepare(`SELECT value FROM library_settings WHERE name = ? AND ${ownerFilter(owner)}`).get(name);
+  return typeof row?.value === "string" ? row.value : null;
+}
+
+export function setLibrarySetting(db: DatabaseSync, name: string, value: string, owner?: number) {
+  const scope = ownerInsert(owner);
+  db.prepare(`
+    INSERT INTO library_settings (${scope.column}name, value) VALUES (${scope.value}?, ?)
+    ON CONFLICT DO UPDATE SET value = excluded.value
+  `).run(name, value);
+}
+
 export function getRejectedGameIds(db: DatabaseSync, owner?: number): number[] {
   const stmt = db.prepare(
     `SELECT DISTINCT game_id FROM recommendation_log WHERE response = 'rejected' AND ${ownerFilter(owner)}`,

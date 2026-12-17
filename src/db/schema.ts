@@ -102,6 +102,12 @@ CREATE TABLE IF NOT EXISTS migrations (
   applied_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
 
+-- a library's own preferences, such as the release year Discover starts from
+CREATE TABLE IF NOT EXISTS library_settings (
+  name TEXT PRIMARY KEY,
+  value TEXT NOT NULL
+);
+
 -- every rating as it was before the shift down one point (2 Dec 2026), so the shift can be checked and undone
 CREATE TABLE IF NOT EXISTS rating_shift (
   library_id INTEGER PRIMARY KEY,

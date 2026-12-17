@@ -6,6 +6,7 @@ import { fileURLToPath } from "node:url";
 import { ActionError } from "oneset";
 import type { createDiscovery } from "../discovery/actions.js";
 import type { createBackloggedRegistry } from "../src/actions.js";
+import { upgradeAccounts } from "../src/db/accounts.js";
 import { accountDoors } from "./account-doors.js";
 
 const defaultWeb = fileURLToPath(new URL("../web/dist/", import.meta.url));
@@ -42,6 +43,7 @@ export function createBackloggedServer(store: DatabaseSync, options: {
   accounts: Parameters<typeof accountDoors>[1];
 }) {
   const { source, fetchDiscovery, webRoot, accounts } = options;
+  upgradeAccounts(store);
   const handle = accountDoors(store, { source, fetchDiscovery, ...accounts });
   return createWebServer(webRoot, async (req, res, path, rawPath) => {
     res.setHeader("cache-control", "no-store");
