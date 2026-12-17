@@ -189,6 +189,16 @@ h1 { font-family: var(--display); font-size: clamp(2.15rem, 3.5vw, 4.3rem); line
 .search-result-link:hover { text-decoration: underline; }
 .search-placeholder > span { display: grid; gap: 5px; }
 
+/* ---------- small forms: a labelled field and the button that applies it (Recall's batch, Discover's year) ---------- */
+
+.field-form { display: flex; flex-wrap: wrap; align-items: end; gap: 8px; }
+.field-form label { display: grid; gap: 4px; min-width: 0; font-size: .85rem; font-weight: 700; }
+.field-form input { width: min(100%, 14rem); min-height: 36px; border: 2px solid var(--ink); border-radius: 6px; padding: 4px 8px; background: white; font-size: 1rem; }
+.field-form input[type='number'] { width: 7rem; }
+@media (hover: hover) and (pointer: fine) {
+  .field-form input:hover:not(:disabled):not(:focus) { background: var(--paper); }
+}
+
 /* ---------- buttons ---------- */
 
 .press-button {
@@ -206,7 +216,7 @@ h1 { font-family: var(--display); font-size: clamp(2.15rem, 3.5vw, 4.3rem); line
   text-decoration: none;
   min-height: 34px;
   transition: transform var(--duration-hover) var(--ease-out), box-shadow var(--duration-hover) var(--ease-out),
-    background-color var(--duration-hover) ease, color var(--duration-hover) ease;
+    background-color var(--duration-hover) ease, color var(--duration-hover) ease, opacity var(--duration-hover) ease;
 }
 @media (hover: hover) and (pointer: fine) {
   .press-button:hover:not(:disabled) { transform: translate(var(--lift), var(--lift)); box-shadow: 4px 4px 0 var(--ink); background: var(--gold); color: var(--ink); }

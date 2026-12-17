@@ -196,7 +196,7 @@ function DiscoverDeck() {
       {choices.map(choice => <button key={choice.mode} type="button" className="recall-batch-choice" aria-pressed={mode === choice.mode} onClick={() => chooseMode(choice.mode)}>{choice.label}</button>)}
       {(mode === 'favorites' || mode === 'recommended') && <button className="recall-batch-choice recall-batch-new" type="button" aria-busy={switching || undefined} disabled={switching} onClick={() => load({ mode })}>New batch</button>}
     </div>
-    {(mode === 'year' || mode === 'genre') && <form className="recall-batch-form" onSubmit={event => {
+    {(mode === 'year' || mode === 'genre') && <form className="recall-batch-form field-form" onSubmit={event => {
       event.preventDefault();
       if (mode === 'year') load({ mode, year: Number(year) });
       if (mode === 'genre' && genre.trim()) load({ mode, genre: genre.trim() });

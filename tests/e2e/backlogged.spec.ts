@@ -693,3 +693,35 @@ test("saving only hours leaves an untouched note exactly as it was stored", asyn
   await expect(toast(page, `Logged 4 hours on ${favorite.name}.`)).toBeVisible();
   expect(backlogged.entry(favorite.igdbId)).toMatchObject({ notes, hoursPlayed: 4 });
 });
+
+test("Discover's release year is saved for the library, deals a round from that year, and survives a reload", async ({ page, request }) => {
+  const year = page.getByRole("spinbutton", { name: "PC games released from" });
+  const update = page.getByRole("button", { name: "Update picks" });
+  const pick = (name: string) => page.getByRole("article", { name, exact: true });
+  await page.goto("/");
+  await expect(year).toHaveValue("2000");
+  await expect(update).toBeDisabled();
+  await expect(pick(clockPick.name)).toBeVisible();
+
+  await year.fill("2003");
+  await update.click();
+  const saved = "Discover now suggests PC games released from 2003 on.";
+  await expect(toast(page, saved)).toBeVisible();
+  await expect(pick(clockPick.name)).toHaveCount(0);
+  await expect(pick(recallGames[0].name)).toBeVisible();
+  await undo(page, saved);
+  await expect(toast(page, "Undone: Discover is back to games from 2000 on.")).toBeVisible();
+  await expect(year).toHaveValue("2000");
+  await expect(pick(clockPick.name)).toBeVisible();
+
+  await year.fill("2003");
+  await year.press("Enter");
+  await expect(toast(page, saved).first()).toBeVisible();
+  await expect(pick(clockPick.name)).toHaveCount(0);
+  await page.reload();
+  await expect(year).toHaveValue("2003");
+  await expect(pick(recallGames[0].name)).toBeVisible();
+  await expect(pick(clockPick.name)).toHaveCount(0);
+  const stored = await request.post("/api/actions/discovery.settings", { data: {} });
+  expect((await stored.json()).result).toEqual({ fromYear: 2003 });
+});

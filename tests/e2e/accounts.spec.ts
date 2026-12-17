@@ -43,7 +43,7 @@ test("passkey accounts can fill a shelf, switch on the same browser, export and 
     ...emptyMetadata,
     igdbId: index + 100, name, slug: name.toLowerCase().replaceAll(" ", "-"),
     coverUrl: null, summary: null, storyline: null, releaseDate: 1_000_000_000, rating: 90, ratingCount: 400,
-    genres: ["Puzzle", "Platform"], themes: [], platforms: ["PC"], gameModes: [], similarGames: [100, 101, 102, 103, 104],
+    genres: ["Puzzle", "Platform"], themes: [], platforms: ["PC (Microsoft Windows)"], gameModes: [], similarGames: [100, 101, 102, 103, 104],
   }));
   const server = await serveAccounts(store, {
     webRoot: process.env.BACKLOGGED_E2E_WEB_ROOT,

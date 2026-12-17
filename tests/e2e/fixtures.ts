@@ -17,7 +17,7 @@ function game(igdbId: number, name: string, fields: Partial<GameData> = {}): Gam
     ratingCount: 400,
     genres: ["Platform"],
     themes: ["Time travel"],
-    platforms: ["PC"],
+    platforms: ["PC (Microsoft Windows)"],
     gameModes: [],
     similarGames: [],
     ...fields,

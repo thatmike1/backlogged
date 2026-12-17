@@ -95,6 +95,7 @@ export const keys = {
   library: ['library'] as const,
   picks: (excludeIds: readonly number[]) => ['recommendations', excludeIds] as const,
   wildcard: (passed: readonly number[]) => ['wildcard', passed] as const,
+  discoverSettings: ['discover-settings'] as const,
   detail: (id: number) => ['detail', id] as const,
   fit: (id: number) => ['fit', id] as const,
   recall: ['recall'] as const,
@@ -138,6 +139,18 @@ export const wildcardQuery = (passed: readonly number[] = []) => queryOptions({
   queryFn: async ({ client, signal }) => passed.length
     ? (await action<Picks>('discovery.get', { limit: picksPerRound, excludeIds: passed }, signal)).wildcard
     : (await client.ensureQueryData(picksQuery())).wildcard,
+  staleTime: Infinity,
+  retry: false,
+});
+
+/** the library's Discover preferences: PC games first released in or after `fromYear` */
+export interface DiscoverSettings {
+  fromYear: number;
+}
+
+export const discoverSettingsQuery = () => queryOptions({
+  queryKey: keys.discoverSettings,
+  queryFn: ({ signal }) => action<DiscoverSettings>('discovery.settings', {}, signal),
   staleTime: Infinity,
   retry: false,
 });
@@ -217,6 +230,7 @@ export function prefetchRoute(client: QueryClient, path: string) {
   if (pathname === '/') {
     void client.prefetchQuery(picksQuery());
     void client.prefetchQuery(wildcardQuery());
+    void client.prefetchQuery(discoverSettingsQuery());
   }
   if (pathname === '/recall') {
     if (new URLSearchParams(search).get('queue') === 'unrated') void client.prefetchQuery(unratedQuery(firstUnratedExcludes()));

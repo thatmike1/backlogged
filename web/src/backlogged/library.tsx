@@ -149,6 +149,12 @@ function useLibraryState(): Library {
   const [pending, setPending] = useState<ReadonlySet<number>>(new Set());
 
   useEffect(() => createClient({ url: window.location.origin, EventSource: SessionEvents }).onChange(change => {
+    if (change.action === 'discovery.configure') {
+      // another client chose a new year: the next round uses it
+      void client.invalidateQueries({ queryKey: keys.discoverSettings });
+      void client.invalidateQueries({ queryKey: ['recommendations'], refetchType: 'none' });
+      return;
+    }
     if (change.action && !/^(library\.|recommendation\.|category\.|game\.backfill$)/.test(change.action)) return;
     if (changing.current.size) {
       streamDirty.current = true;

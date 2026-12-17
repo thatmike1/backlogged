@@ -2,13 +2,13 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query';
 import { AnimatePresence, LayoutGroup, m } from 'motion/react';
-import { CANON_RATING, errorMessage, releaseYear, tierFor } from './api';
+import { action, CANON_RATING, errorMessage, releaseYear, tierFor } from './api';
 import { CoverArt } from './cover';
 import { GameLink } from './game-link';
 import { useLibrary } from './library';
 import { duration, ease, spring } from './motion';
 import { PickActions, ReasonSentence } from './picks';
-import { picksQuery, wildcardQuery, type Pick } from './queries';
+import { discoverSettingsQuery, picksQuery, wildcardQuery, type DiscoverSettings, type Pick } from './queries';
 import { Skeleton } from './skeleton';
 import { notify } from './toast';
 import { useTitle } from './use-title';
@@ -112,6 +112,70 @@ function WaitingLink() {
   </Link>;
 }
 
+const earliestYear = 1970;
+const thisYear = new Date().getFullYear();
+
+/**
+ * the release year Discover starts from, saved for the library. a new year deals a fresh round, the way Refresh
+ * picks does, and the toast's Undo puts the old year and its round back
+ */
+function DiscoverYear({ reload }: { reload: () => Promise<void> }) {
+  const client = useQueryClient();
+  const settings = useQuery(discoverSettingsQuery());
+  const saved = settings.data?.fromYear;
+  const [draft, setDraft] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
+  const value = draft ?? (saved === undefined ? '' : String(saved));
+  const year = Number(value);
+  const valid = Number.isInteger(year) && year >= earliestYear && year <= thisYear;
+
+  async function save(fromYear: number) {
+    setSaving(true);
+    try {
+      const next = await action<DiscoverSettings>('discovery.configure', { fromYear });
+      client.setQueryData(discoverSettingsQuery().queryKey, next);
+      setDraft(null);
+      await reload();
+      return true;
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function choose() {
+    if (saved === undefined || !valid || saving) return;
+    if (year === saved) return setDraft(null);
+    const before = saved;
+    try {
+      await save(year);
+    } catch (error) {
+      notify.error(`Couldn’t change the year Discover starts from. ${errorMessage(error)}`);
+      return;
+    }
+    notify.saved(`Discover now suggests PC games released from ${year} on.`, async () => {
+      try {
+        await save(before);
+        return `Undone: Discover is back to games from ${before} on.`;
+      } catch (error) {
+        notify.error(`Couldn’t put the year back to ${before}. ${errorMessage(error)}`);
+        return false;
+      }
+    });
+  }
+
+  return <form className="field-form discovery-year" aria-busy={saving || undefined} onSubmit={event => {
+    event.preventDefault();
+    void choose();
+  }}>
+    <label>PC games released from
+      {saved === undefined ? <Skeleton className="discovery-year-skeleton" width="7rem" height={36} radius={6} />
+        : <input type="number" inputMode="numeric" min={earliestYear} max={thisYear} required value={value} disabled={saving}
+          onChange={event => setDraft(event.target.value)} />}
+    </label>
+    <button type="submit" className="press-button" disabled={saved === undefined || saving || !valid || year === saved}>Update picks</button>
+  </form>;
+}
+
 export function Discover() {
   useTitle('Discover');
   const client = useQueryClient();
@@ -166,9 +230,17 @@ export function Discover() {
     setRefreshing(false);
   };
 
+  // a new year changes the whole pool: every round and wildcard so far came from the old one
+  const reload = async () => {
+    void client.invalidateQueries({ queryKey: ['recommendations'], refetchType: 'none' });
+    void client.invalidateQueries({ queryKey: ['wildcard'] });
+    await refresh();
+  };
+
   return <main className="discover" id="main-content">
     <header className="discovery-header">
       <h1>Discover</h1>
+      <DiscoverYear reload={reload} />
       <WaitingLink />
     </header>
     {failed && <section className="discovery-state">
