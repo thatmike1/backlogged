@@ -142,7 +142,8 @@ function diff(draft: Draft, entry: RatingEntry | undefined): { fields: RatingFie
   const changes: RatingChanges = {};
   if (fields.status !== entry.status) changes.status = fields.status;
   if (fields.userRating !== entry.userRating) changes.userRating = fields.userRating;
-  if (fields.notes !== (entry.notes ?? null)) changes.notes = fields.notes;
+  // a note he left as it was is not sent, even when saving would tidy its whitespace
+  if (draft.notes !== (entry.notes ?? '') && fields.notes !== (entry.notes ?? null)) changes.notes = fields.notes;
   if (fields.hoursPlayed !== (entry.hoursPlayed ?? null)) changes.hoursPlayed = fields.hoursPlayed;
   if (fields.progress !== (entry.progress ?? null)) changes.progress = fields.progress;
   return { fields, changes };

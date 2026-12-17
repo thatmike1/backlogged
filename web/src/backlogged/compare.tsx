@@ -83,7 +83,9 @@ function useDeck() {
       // and asks the server once they are in, so it shows the server's word. with nothing pending, leave the pair
       // he was looking at in the cache, so coming back shows it at once; otherwise refetch
       const resume = deck.hasUnsent() ? null : deck.resumePoint();
-      if (deck.hasUnsent()) client.removeQueries({ queryKey: compareNextQuery().queryKey });
+      // an empty deck is never kept either: a game rated elsewhere meanwhile may have made a pair possible, and a
+      // deck starts from what the cache holds
+      if (deck.hasUnsent() || (resume && !resume.pair)) client.removeQueries({ queryKey: compareNextQuery().queryKey });
       else if (resume) client.setQueryData(compareNextQuery().queryKey, resume);
       else void client.invalidateQueries({ queryKey: compareNextQuery().queryKey });
       deck.dispose();

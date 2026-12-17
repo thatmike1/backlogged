@@ -12,7 +12,7 @@ The local origin is `http://localhost:1370`. Agent calls use `Authorization: Bea
 | `game.search` | `{ query, limit? }` | IGDB game records |
 | `game.detail` | `{ igdbId }` | `{ game, library }`. `library` is null for games outside the library |
 | `recommendation.log` | `{ igdbId, context? }` | `{ id }` |
-| `recommendation.respond` | `{ id, response }` | Updated recommendation with game |
+| `recommendation.respond` | `{ id, response, expected? }` | Updated recommendation with game. `response: null` reopens it; `expected` refuses with `409 recommendation_changed` unless the current response matches |
 | `recommendation.history` | `{ limit? }` | Recommendations with game, newest first |
 
 Library statuses are `backlog`, `playing`, `played`, `dropped`, `wishlist`, and `skipped`. `progress` says how far he got, beside the status: `tried`, `abandoned`, `drifted`, `finished`, `replayed`, or `null` when he hasn't said. The server stores it as given; the page pairs it with a status (`statusForProgress` in `src/scale.mjs`): `abandoned` goes with dropped, `drifted`, `finished` and `replayed` with played. Drifting off is not dropping, and the taste model reads a dropped game marked `drifted` by its rating alone, like a played one. Omit a field to preserve it on update. Send `null` to clear the rating, notes, progress, or hours. Ratings run from 1 to 10. `library.list` with `vibe: true` keeps only vibe ratings, scores on games whose status is not `played`, `playing` or `dropped`. Hours are nonnegative. Release dates are Unix seconds. Metadata fields include `artworks`, `screenshots`, `keywords` and `playerPerspectives` as arrays, with art and screenshots returned as image URLs.

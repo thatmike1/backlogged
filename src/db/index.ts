@@ -655,11 +655,12 @@ export function logRecommendation(
 export function updateRecommendationResponse(
   db: DatabaseSync,
   logId: number,
-  response: RecommendationResponse,
+  response: RecommendationResponse | null,
   owner?: number,
 ): void {
   const stmt = db.prepare(
-    `UPDATE recommendation_log SET response = ?, responded_at = CURRENT_TIMESTAMP WHERE id = ? AND ${ownerFilter(owner)}`,
+    `UPDATE recommendation_log SET response = ?1, responded_at = CASE WHEN ?1 IS NULL THEN NULL ELSE CURRENT_TIMESTAMP END
+     WHERE id = ?2 AND ${ownerFilter(owner)}`,
   );
   stmt.run(response, logId);
 }

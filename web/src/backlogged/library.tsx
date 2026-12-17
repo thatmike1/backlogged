@@ -120,6 +120,11 @@ function invalidateAfterChange(client: QueryClient, id: number) {
   client.removeQueries({ queryKey: compareNextQuery().queryKey, type: 'inactive' });
 }
 
+/** a second effect of the same answer, taken back by the same Undo once the shelf change is undone */
+export interface ChangeAlso {
+  undo: () => Promise<void>;
+}
+
 export interface Library {
   /** the library query itself, for its loading and error states */
   query: UseQueryResult<Entry[]>;
@@ -133,7 +138,7 @@ export interface Library {
    * saved. `opened` is the entry a rating panel opened with (null: not on the shelf then); the save is refused when
    * a field it sends changed elsewhere since, and the shelf is refreshed before this resolves
    */
-  change: (game: Game, fields: Partial<LibraryFields> | null, opened?: EntryFields | null) => Promise<boolean>;
+  change: (game: Game, fields: Partial<LibraryFields> | null, opened?: EntryFields | null, also?: ChangeAlso) => Promise<boolean>;
 }
 
 function useLibraryState(): Library {
@@ -153,6 +158,10 @@ function useLibraryState(): Library {
     void client.invalidateQueries({ queryKey: ['recommendations'] });
     void client.invalidateQueries({ queryKey: ['detail'] });
     void client.invalidateQueries({ queryKey: ['fit'] });
+    // a change from another client leaves Recall and Compare stale the way his own does
+    void client.invalidateQueries({ queryKey: keys.recall, refetchType: 'none' });
+    void client.invalidateQueries({ queryKey: keys.compare, refetchType: 'none' });
+    client.removeQueries({ queryKey: compareNextQuery().queryKey, type: 'inactive' });
   }), [client]);
 
   const apply = useCallback(async (game: Game, edit: Edit): Promise<{ ok: boolean; inverse?: Edit }> => {
@@ -193,7 +202,7 @@ function useLibraryState(): Library {
     }
   }, [client]);
 
-  const change = useCallback(async (game: Game, fields: Partial<LibraryFields> | null, opened?: EntryFields | null) => {
+  const change = useCallback(async (game: Game, fields: Partial<LibraryFields> | null, opened?: EntryFields | null, also?: ChangeAlso) => {
     const before = client.getQueryData<Entry[]>(libraryKey)?.find(entry => entry.game.igdbId === game.igdbId);
     const message = fields ? describeChange(game, opened === undefined ? before : opened ?? undefined, fields) : `Removed ${game.name} from your shelf.`;
     try {
@@ -201,7 +210,9 @@ function useLibraryState(): Library {
       if (!ok) return false;
       notify.saved(message, inverse && (async () => {
         try {
-          return (await apply(game, inverse)).ok ? undoneLine(game, inverse) : false;
+          if (!(await apply(game, inverse)).ok) return false;
+          await also?.undo();
+          return undoneLine(game, inverse);
         } catch (error) {
           notify.error(`Couldn’t undo the change to ${game.name}. ${errorMessage(error)}`);
           return false;

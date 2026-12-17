@@ -642,3 +642,54 @@ test("a vote that fails after he left Compare still reaches him as a toast", asy
   await expect(toast(page, "Couldn’t record")).toContainText("Open Compare to see where things stand.");
   expect(backlogged.comparisons()).toEqual([]);
 });
+
+test("undoing Not for me on a suggestion reopens the suggestion as well as taking the game off the shelf", async ({ page, request, backlogged }) => {
+  const logged = await request.post("/api/actions/recommendation.log", { data: { igdbId: searchOnly.igdbId, context: "Test suggestion" } });
+  await expect(logged).toBeOK();
+  await page.goto("/recall");
+  await expect(page.getByRole("heading", { name: searchOnly.name, exact: true })).toBeVisible();
+  await page.getByRole("group", { name: "Quick answers" }).getByRole("button", { name: "Not for me" }).click();
+  await expect(toast(page, `Marked ${searchOnly.name} not for me.`)).toBeVisible();
+  const history = async () => (await (await request.post("/api/actions/recommendation.history", { data: {} })).json()).result[0].response;
+  await expect.poll(history).toBe("rejected");
+  await undo(page, `Marked ${searchOnly.name} not for me.`);
+  await expect(toast(page, `Undone: ${searchOnly.name} is off your shelf again.`)).toBeVisible();
+  expect(backlogged.entry(searchOnly.igdbId)).toBeUndefined();
+  await expect.poll(history).toBeNull();
+});
+
+test("Compare picks up a second rated game an agent added while it was open", async ({ page, request }) => {
+  // the fixture shelf has one rated game, so Compare starts empty
+  await page.goto("/compare");
+  await expect(page.getByText("Rate at least two games you have played to compare them.")).toBeVisible();
+  const read = page.waitForResponse(response => response.url().endsWith("/api/actions/library.list"));
+  await addGame(request, prism.igdbId, { status: "played", userRating: 8 });
+  await read;
+  await page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "Shelf" }).click();
+  await expect(page.getByRole("button", { name: `Rate ${prism.name}`, exact: true })).toBeVisible();
+  await page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "Compare" }).click();
+  await expect(page.getByText("Rate at least two games you have played to compare them.")).toHaveCount(0);
+  await expect(page.getByRole("button", { name: new RegExp(prism.name) }).first()).toBeVisible();
+});
+
+test("the unrated queue says a game put off comes back next visit, and it does after a reload", async ({ page, request }) => {
+  await addGame(request, prism.igdbId, { status: "played" });
+  await page.goto("/recall?queue=unrated");
+  await expect(page.getByRole("heading", { name: prism.name, exact: true })).toBeVisible();
+  await page.keyboard.press("l");
+  await expect(page.getByText("Queue done.", { exact: false })).toHaveText("Queue done. Games you put off come back on your next visit.");
+  await page.reload();
+  await expect(page.getByRole("heading", { name: prism.name, exact: true })).toBeVisible();
+});
+
+test("saving only hours leaves an untouched note exactly as it was stored", async ({ page, request, backlogged }) => {
+  const notes = "line one\nline two  ";
+  await expect(await request.post("/api/actions/library.update", { data: { igdbId: favorite.igdbId, notes } })).toBeOK();
+  await page.goto("/shelf");
+  const dialog = await openRating(page, favorite.name);
+  await expect(dialog.getByRole("textbox", { name: "Notes" })).toHaveValue(notes);
+  await dialog.getByLabel("Hours").fill("4");
+  await dialog.getByRole("button", { name: "Save" }).click();
+  await expect(toast(page, `Logged 4 hours on ${favorite.name}.`)).toBeVisible();
+  expect(backlogged.entry(favorite.igdbId)).toMatchObject({ notes, hoursPlayed: 4 });
+});

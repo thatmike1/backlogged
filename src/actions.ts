@@ -302,14 +302,22 @@ export function createBackloggedRegistry(
     defineAction({
       name: "recommendation.respond",
       area: "recommendations",
-      summary: "Record the user's response to a recommendation using the recommendation log ID.",
+      summary: "Record the user's response to a recommendation using the recommendation log ID. A null response reopens it.",
       mutates: true,
-      input: z.strictObject({ id: z.number().int().positive(), response: recommendationResponse }),
-      run: ({ id, response }) => db.transaction(store, () => {
+      input: z.strictObject({
+        id: z.number().int().positive(),
+        response: recommendationResponse.nullable(),
+        // the response this replaces, so an undo cannot reopen an answer given elsewhere since
+        expected: recommendationResponse.nullable().optional(),
+      }),
+      run: ({ id, response, expected: previous }) => db.transaction(store, () => {
+        const current = db.getRecommendation(store, id, owner);
+        if (!current) throw new ActionError(404, "recommendation_not_found", "Recommendation log entry not found.");
+        if (previous !== undefined && current.response !== previous) {
+          throw new ActionError(409, "recommendation_changed", "This suggestion was answered again elsewhere, so it was left as it is.");
+        }
         db.updateRecommendationResponse(store, id, response, owner);
-        const recommendation = db.getRecommendation(store, id, owner);
-        if (!recommendation) throw new ActionError(404, "recommendation_not_found", "Recommendation log entry not found.");
-        return recommendation;
+        return db.getRecommendation(store, id, owner)!;
       }),
     }),
     defineAction({
