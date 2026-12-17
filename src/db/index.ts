@@ -22,6 +22,7 @@ import { emptyMetadata, gameMetadata, type GameData } from "../types/index.js";
 
 const SEED_PATH = fileURLToPath(new URL("../../backlogged.db", import.meta.url));
 const DB_PATH = fileURLToPath(new URL("../../data/backlogged.db", import.meta.url));
+export const defaultDbPath = DB_PATH;
 
 export function transaction<T>(db: DatabaseSync, run: () => T): T {
   db.exec("BEGIN IMMEDIATE");
