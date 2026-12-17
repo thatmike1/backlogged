@@ -32,7 +32,7 @@ The page and the prefetch share the key and stale time, so a prefetch is never t
 - Recall's first visit must ask for `firstRecallRequest`, and Unrated's for `unratedQuery(firstUnratedExcludes())`, or the idle prefetch misses.
 - A library save refetches picks, the game's detail and every fit. It marks Recall and Compare stale without refetching them under him (`invalidateAfterChange` in `library.tsx`).
 
-`persist.ts` keeps `library` and the first round of `recommendations` in IndexedDB, so a reload paints at once and then revalidates. Bump `version` there when a persisted response changes shape.
+The page checks its session before mounting the data providers. Cache, Recall “later” flags, and Compare’s queued answers live in that signed-in document. Account changes reload the document, and requests from a replaced document carry its old session marker so the server can refuse them.
 
 ## The library: `library.tsx`
 
@@ -42,7 +42,7 @@ const entry = useEntry(id);  // also: useEntries(), useLibraryIndex(), usePendin
 await change(game, { userRating: 8.5, status: 'played' });  // null removes the game; resolves to whether it saved
 ```
 
-A rating panel passes a third argument, the entry it opened with (`null` when the game was not on the shelf): `change(game, fields, opened)`. The panel sends only the fields he changed from that entry, and the library guards each with its opening value, so a field changed elsewhere meanwhile is refused (`409 library_changed`, said in a toast) instead of overwritten, and a field he did not touch is never sent. After a refusal the panel keeps his draft and moves it onto the newer entry once the shelf has it, so a second Save is his deliberate choice. Callers without a panel leave `opened` off and are guarded by the cached entry, as before.
+A rating panel passes a third argument, the entry it opened with (`null` when the game was not on the shelf): `change(game, fields, opened)`. The panel sends only the fields he changed from that entry, and the library guards each with its opening value, so a field changed elsewhere meanwhile is refused (`409 library_changed`, said in a toast) instead of overwritten, and a field he did not touch is never sent. After a refusal the panel keeps his draft and moves it onto the newer entry once the shelf has it, so a second Save is his deliberate choice. Callers without a panel leave `opened` off and are guarded by the cached entry, as before. When one answer also changes something besides the shelf, pass a fourth argument, `{ undo }`: the toast's Undo runs it after putting the shelf back, so one Undo takes back the whole answer (Recall reopens a suggestion this way).
 
 Compare's answers outlive the page: `compare-deck.ts` keeps posting its queue (votes, undos, and an answer still held for its look-ahead) after the route closes, and `compareNextQuery` waits for that queue (`compare-outbox.ts`) before it asks the server, so the next visit shows the server's word. An undo names the vote it takes back, so the server refuses (`409 not_latest_vote`) rather than taking another client's.
 

@@ -1,6 +1,6 @@
 import { once } from "node:events";
 import { test as base, expect } from "@playwright/test";
-import { createBackloggedServer } from "../../server/app.js";
+import { createLegacyServer } from "../legacy-server.js";
 import { addToLibrary, getDb, getLibrary, upsertGame } from "../../src/db/index.js";
 import { emptyMetadata, type GameData } from "../../src/types/index.js";
 
@@ -17,7 +17,7 @@ function game(igdbId: number, name: string, fields: Partial<GameData> = {}): Gam
     ratingCount: 400,
     genres: ["Platform"],
     themes: ["Time travel"],
-    platforms: ["PC"],
+    platforms: ["PC (Microsoft Windows)"],
     gameModes: [],
     similarGames: [],
     ...fields,
@@ -62,7 +62,7 @@ function startServer() {
 
   const getGamesByIds = async (ids: readonly number[]) => knownGames.filter(({ igdbId }) => ids.includes(igdbId));
   let available = true;
-  const server = createBackloggedServer(store, {
+  const server = createLegacyServer(store, {
     webRoot,
     source: {
       searchGames: async (query, limit) => knownGames

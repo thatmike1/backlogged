@@ -178,6 +178,17 @@ test("recommendation outcomes persist after a game leaves the library", async (t
   await assert.rejects(action("recommendation.respond", { id: 1000, response: "accepted" }), hasError("recommendation_not_found"));
 });
 
+test("an answer to a suggestion can be reopened, but only while it is still the answer being undone", async (t) => {
+  const { store, action } = fixture();
+  t.after(() => store.close());
+  const logged = z.object({ id: z.number() }).parse(await action("recommendation.log", { igdbId: game.igdbId, context: "undo me" }));
+  const read = z.object({ response: z.string().nullable(), respondedAt: z.string().nullable() });
+  assert.equal(read.parse(await action("recommendation.respond", { ...logged, response: "rejected" })).response, "rejected");
+  await assert.rejects(action("recommendation.respond", { ...logged, response: null, expected: "accepted" }), hasError("recommendation_changed"));
+  assert.deepEqual(read.parse(await action("recommendation.respond", { ...logged, response: null, expected: "rejected" })),
+    { response: null, respondedAt: null });
+});
+
 test("an extension can register an action against the same database", async (t) => {
   const store = getDb(":memory:");
   t.after(() => store.close());

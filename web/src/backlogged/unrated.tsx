@@ -1,5 +1,5 @@
 // Recall's unrated queue: shelf games without a score, played ones first. It feeds the same deck
-// as the Discover queue (recall-deck.tsx); "Later" keeps a game out of it for a week.
+// as the Discover queue (recall-deck.tsx); "Later" keeps a game out of it until his next visit.
 import { useMemo, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { errorMessage, playedStatuses, releaseYear, statusAction, statusLabel, tierFor, type Entry } from './api';
@@ -96,7 +96,7 @@ export function UnratedDeck() {
       segments: done.map(entry => ({ id: entry.game.igdbId, tone: lineFor(entry).tone })),
       summary: queue ? `${queue.rate} to rate, ${queue.clarify} to check` : '',
     }}
-    finished={<p>Queue done. Games you put off come back in a week.</p>}
+    finished={<p>Queue done. Games you put off come back on your next visit.</p>}
     answers={answers}
     save={save}
     ratingMeansPlayed={card => card.entry !== undefined && !playedStatuses.includes(card.entry.status)}

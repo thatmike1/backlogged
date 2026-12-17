@@ -1,0 +1,58 @@
+.welcome-bar {
+  padding: 14px clamp(14px, 2vw, 38px) 16px;
+  background: white;
+  border-bottom: 2px solid var(--ink);
+}
+.welcome, .account-page {
+  padding: clamp(24px, 6vw, 86px) clamp(18px, 7vw, 108px);
+}
+.welcome-icon { display: block; margin-bottom: clamp(20px, 4vw, 38px); }
+.welcome p, .account-page p {
+  color: var(--muted);
+  font-size: 1.1rem;
+  line-height: 1.5;
+  margin: 14px 0 20px;
+  max-width: 46ch;
+}
+.account-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
+.account-actions button, .account-page button { min-height: 44px; }
+.demo-shelves, .account-page section {
+  border-top: 1px solid var(--line);
+  padding-top: 24px;
+  margin-top: 36px;
+  max-width: 46rem;
+}
+.demo-shelves h2, .account-page h2 {
+  font: 700 1.25rem var(--display);
+  margin-bottom: 14px;
+}
+.demo-shelves .press-button:first-child { background: var(--coral); }
+.demo-shelves .press-button:nth-child(2) { background: var(--mint); }
+.demo-shelves .press-button:nth-child(3) { background: var(--blue); }
+.signup, .account-token { display: grid; gap: 8px; max-width: 26rem; }
+.signup input, .account-token input {
+  width: 100%;
+  min-height: 46px;
+  padding: 8px 12px;
+  border: 2px solid var(--ink);
+  border-radius: 8px;
+  background: white;
+}
+.signup :is(label, small), .account-token label { line-height: 1.4; }
+.signup small { color: var(--muted); }
+.signup .account-actions { margin-top: 14px; }
+.account-token { margin-top: 18px; }
+.press-button.danger-button { background: var(--coral); }
+.top-bar .account-link {
+  display: grid;
+  place-items: center;
+  min-height: 44px;
+  padding: 0 8px;
+  font-weight: 800;
+}
+.top-bar-account { display: flex; align-items: center; gap: clamp(8px, 1.3vw, 20px); }
+.top-bar:has(.top-bar-account) { grid-template-columns: auto auto minmax(90px, 1fr) auto; }
+@media (max-width: 640px) {
+  .top-bar:has(.top-bar-account) { grid-template-columns: auto minmax(0, 1fr) auto; }
+  .top-bar .account-link { padding-inline: 4px; font-size: .88rem; }
+}

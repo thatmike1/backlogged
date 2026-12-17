@@ -103,7 +103,7 @@ export function GameSearch() {
     }}>
       <label className="search-control">
         <span className="sr-only">Add or find a game</span>
-        <input ref={input} value={value} type="search" placeholder="Add or find a game…" aria-expanded={expanded} aria-controls="game-search-results" onFocus={() => setOpen(true)} onChange={event => {
+        <input ref={input} value={value} type="search" placeholder="Find a game…" aria-expanded={expanded} aria-controls="game-search-results" onFocus={() => setOpen(true)} onChange={event => {
           setValue(event.target.value);
           setOpen(true);
         }} />
@@ -122,7 +122,7 @@ export function GameSearch() {
             {results.isError && !results.data ? (
               <div className="search-error"><p role="alert">{errorMessage(results.error)}</p><button className="text-button" type="button" onClick={() => void results.refetch()}>Try again</button></div>
             ) : waiting ? (
-              <ul className="search-list"><li className="sr-only" role="status">Searching IGDB…</li>{Array.from({ length: placeholderRows }, (_, index) => <PlaceholderRow key={index} />)}</ul>
+              <ul className="search-list"><li className="sr-only" role="status">Searching games…</li>{Array.from({ length: placeholderRows }, (_, index) => <PlaceholderRow key={index} />)}</ul>
             ) : !fromIgdb.length ? (
               <p className="search-empty" role="status">{results.data?.length ? 'Nothing more on IGDB.' : 'No games found on IGDB.'}</p>
             ) : (

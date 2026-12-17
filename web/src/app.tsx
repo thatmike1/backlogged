@@ -1,8 +1,10 @@
-import { useEffect, type ReactNode } from 'react';
+import { createContext, useContext, useEffect, type ReactNode } from 'react';
 import { Link, Route, Routes, Navigate, RouterProvider, ScrollRestoration, createBrowserRouter } from 'react-router-dom';
 import { QueryClientProvider, useQueryClient, type QueryClient } from '@tanstack/react-query';
 import { LazyMotion, MotionConfig } from 'motion/react';
 import { errorMessage } from './backlogged/api';
+import { Account } from './backlogged/account';
+import type { CurrentUser } from './backlogged/session';
 import { Compare } from './backlogged/compare';
 import { Discover } from './backlogged/discover';
 import { Recall } from './backlogged/recall';
@@ -22,7 +24,10 @@ function NotFound() {
   return <main id="main-content" className="empty-content"><h1>Page not found</h1><Link to="/">Go to Discover</Link></main>;
 }
 
+const UserContext = createContext<CurrentUser | null>(null);
+
 function AppShell() {
+  const user = useContext(UserContext);
   const library = useLibrary();
   const client = useQueryClient();
   const { query } = library;
@@ -39,7 +44,10 @@ function AppShell() {
       <Wordmark />
       <MainNav />
       <GameSearch />
-      {ready && <LibraryCounts />}
+      <div className="top-bar-account">
+        {ready && <LibraryCounts />}
+        <Link to="/account" className="account-link">Account</Link>
+      </div>
     </header>
     {query.isPending ? <LoadingShell /> : query.isError && !query.data ? (
       <main id="main-content" className="empty-content"><h1>Can’t open the shelf</h1><p role="alert">{errorMessage(query.error)}</p><button className="press-button" type="button" onClick={() => void query.refetch()}>Try again</button></main>
@@ -50,6 +58,7 @@ function AppShell() {
       <Route path="/game/:igdbId" element={<GamePage />} />
       <Route path="/recall" element={<Recall />} />
       <Route path="/compare" element={<Compare />} />
+      {user && <Route path="/account" element={<Account user={user} />} />}
       {ratingDemoRoute}
       <Route path="*" element={<NotFound />} />
     </Routes>}
@@ -75,12 +84,12 @@ const loadMotion = () => import('./backlogged/motion-features').then(module => m
 
 const router = createBrowserRouter([{ path: '*', element: <Root /> }]);
 
-export default function App({ client }: { client: QueryClient }) {
+export default function App({ client, user }: { client: QueryClient; user: CurrentUser }) {
   return <QueryClientProvider client={client}>
     <MotionConfig reducedMotion="user">
       {/* pages animate with `m.*` from motion/react; the engine arrives in its own chunk */}
       <LazyMotion features={loadMotion} strict>
-        <RouterProvider router={router} />
+        <UserContext.Provider value={user}><RouterProvider router={router} /></UserContext.Provider>
       </LazyMotion>
     </MotionConfig>
   </QueryClientProvider>;

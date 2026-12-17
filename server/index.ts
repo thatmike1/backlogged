@@ -1,22 +1,43 @@
 import "dotenv/config";
-import { getDb } from "../src/db/index.js";
-import { accessFromEnv, createBackloggedServer } from "./app.js";
+import { existsSync } from "node:fs";
+import { isIP } from "node:net";
+import { hasAccounts, migrateAccounts } from "../src/db/accounts.js";
+import { getDb, openExisting } from "../src/db/index.js";
+import { createBackloggedServer } from "./app.js";
 
 const port = Number(process.env.BACKLOGGED_PORT ?? 1370);
-if (!Number.isInteger(port) || port < 0 || port > 65535) throw new RangeError("Set a valid BACKLOGGED_PORT.");
-// a server on another address (a docker bridge behind a proxy) needs keys; see Access in app.ts
+if (!Number.isInteger(port) || port < 1 || port > 65535) throw new RangeError("Set a valid BACKLOGGED_PORT.");
 const host = process.env.BACKLOGGED_HOST ?? "127.0.0.1";
-const access = accessFromEnv();
-if (host !== "127.0.0.1" && host !== "localhost" && !access) {
-  throw new Error("Set BACKLOGGED_AGENT_KEY or BACKLOGGED_PAGE_KEY before binding beyond loopback.");
+const origin = new URL(process.env.BACKLOGGED_PUBLIC_URL ?? `http://localhost:${port}`);
+const local = host === "localhost" || host === "127.0.0.1";
+if (origin.href !== origin.origin + "/" || (origin.protocol !== "https:" &&
+  !(local && origin.protocol === "http:" && origin.hostname === "localhost"))) {
+  throw new Error("Set BACKLOGGED_PUBLIC_URL to an HTTPS origin or use http://localhost for loopback.");
 }
-const store = getDb();
-const server = createBackloggedServer(store, { access });
+if (process.env.BACKLOGGED_PAGE_KEY || process.env.BACKLOGGED_AGENT_KEY) {
+  throw new Error("Remove the old shared keys. Accounts use passkeys and individual agent keys.");
+}
+const trustedProxyIp = process.env.BACKLOGGED_TRUSTED_PROXY_IP;
+if (trustedProxyIp !== undefined && !isIP(trustedProxyIp)) {
+  throw new Error("Set BACKLOGGED_TRUSTED_PROXY_IP to the proxy's exact socket IP address.");
+}
+const agentAccess = process.env.BACKLOGGED_AGENT_ACCESS === "1";
+const connectorPeer = process.env.BACKLOGGED_OWNER_CONNECTOR_IP;
+if (connectorPeer !== undefined && (isIP(connectorPeer) !== 4 || isIP(host) !== 4)) {
+  throw new Error("Set the owner connector peer and backend bind address to exact IPv4 addresses.");
+}
+const ownerConnector = connectorPeer ? { peer: connectorPeer, host: `${host}:${port}` } : undefined;
+const file = process.env.BACKLOGGED_DB ?? "data/accounts.db";
+const existing = existsSync(file);
+const store = existing ? openExisting(file) : getDb(file);
+if (!existing) migrateAccounts(store, null);
+if (!hasAccounts(store)) {
+  store.close();
+  throw new Error("Run npm run db:accounts -- migrate <database> offline before starting a legacy library.");
+}
+const server = createBackloggedServer(store, { accounts: { origin, trustedProxyIp, agentAccess, ownerConnector } });
 server.listen(port, host, () => {
-  const address = server.address();
-  if (address && typeof address !== "string") {
-    console.info(`Backlogged is listening at http://${host}:${address.port}/ (MCP at /mcp)`);
-  }
+  console.info(`Backlogged is listening at ${origin.origin}/`);
 });
 
 function stop() {

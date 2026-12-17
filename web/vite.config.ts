@@ -12,9 +12,10 @@ export default defineConfig(({ mode }) => {
   return {
     plugins: [react()],
     server: {
+      host: "localhost",
       strictPort: true,
       proxy: {
-        '/api': { target: `http://127.0.0.1:${apiPort}`, changeOrigin: true },
+        '/api': { target: `http://127.0.0.1:${apiPort}` },
       },
     },
   };

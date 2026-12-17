@@ -92,6 +92,9 @@ const notShifted = (state: ShiftState | null) =>
  * `hooks.beforeLock` runs between the snapshot and the write lock; tests use it to stage a competing run.
  */
 export function undoRatingShift(db: DatabaseSync, filename: string | null, hooks: { beforeLock?: () => void } = {}): UndoReport {
+  if (db.prepare("SELECT 1 FROM sqlite_schema WHERE name = 'accounts'").get()) {
+    throw new Error("Restore the pre-accounts snapshot before undoing the historical rating shift.");
+  }
   const state = ratingShiftState(db);
   if (state !== "shifted") throw notShifted(state);
   const snapshot = filename ? snapshotBeside(db, filename, "rating-unshift") : null;

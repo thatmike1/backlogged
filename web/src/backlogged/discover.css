@@ -1,12 +1,17 @@
 .discovery-header {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: 14px;
+  gap: 14px clamp(14px, 2.4vw, 40px);
   padding: clamp(16px, 2vw, 36px) clamp(13px, 1.9vw, 38px);
   background: white;
   border-bottom: 2px solid var(--ink);
 }
+/* the year sits beside the heading; the waiting link keeps the far end */
+.discovery-year { margin-right: auto; }
+.discovery-year .press-button { min-height: 36px; }
+.discovery-year-skeleton { display: block; }
 /* the covers keep their shadow at rest and stay put; hovering the link moves only its words */
 .waiting-link {
   display: flex;

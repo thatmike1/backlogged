@@ -8,10 +8,11 @@ import { emptyMetadata, gameProgress, gameStatus, recommendationResponse, type G
 const igdbId = z.number().int().positive().describe("IGDB game ID");
 const idInput = z.strictObject({ igdbId });
 const rating = z.number().min(1).max(10);
+const noteLimit = 20_000;
 const libraryFields = z.strictObject({
   status: gameStatus,
   userRating: rating.nullable(),
-  notes: z.string().max(20_000).nullable(),
+  notes: z.string().max(noteLimit).nullable(),
   progress: gameProgress.nullable(),
   hoursPlayed: z.number().nonnegative().nullable(),
 });
@@ -44,8 +45,11 @@ function forClient({ metadata, ...game }: GameData) {
 
 export function createBackloggedRegistry(
   store: DatabaseSync,
-  { extend, source = igdb, cachedGame }: {
+  { extend, source = igdb, cachedGame, owner, catalogOnly, beforeAction }: {
     cachedGame?: (id: number) => GameData | undefined;
+    owner?: number;
+    catalogOnly?: boolean;
+    beforeAction?: (action: BackloggedAction) => void;
     extend?: (store: DatabaseSync) => readonly BackloggedAction[];
     source?: MetadataSource;
   } = {},
@@ -59,7 +63,7 @@ export function createBackloggedRegistry(
   }
 
   function libraryEntry(gameId: number) {
-    const [entry] = db.getLibrary(store, undefined, gameId);
+    const [entry] = db.getLibrary(store, { gameId, owner });
     if (!entry) throw new ActionError(404, "not_in_library", "Game is not in the library.");
     return entry;
   }
@@ -80,7 +84,7 @@ export function createBackloggedRegistry(
         categories: z.array(query).max(30).optional(),
         search: query.optional(),
       }),
-      run: (filters) => db.getLibrary(store, filters),
+      run: (filters) => db.getLibrary(store, { filters, owner }),
     }),
     defineAction({
       name: "library.add",
@@ -92,8 +96,8 @@ export function createBackloggedRegistry(
         const game = await findGame(gameId);
         return db.transaction(store, () => {
           const id = "id" in game ? game.id : db.upsertGame(store, game);
-          if (ifAbsent && db.getLibraryEntry(store, id)) throw libraryChanged();
-          db.addToLibrary(store, id, status, fields);
+          if (ifAbsent && db.getLibraryEntry(store, id, owner)) throw libraryChanged();
+          db.addToLibrary(store, id, status, fields, owner);
           return libraryEntry(id);
         });
       },
@@ -107,8 +111,8 @@ export function createBackloggedRegistry(
       run: ({ igdbId: gameId, expected: expectedEntry, ...updates }) => db.transaction(store, () => {
         const id = db.getGameByIgdbId(store, gameId)?.id;
         if (id === undefined) throw new ActionError(404, "not_in_library", "Game is not in the library.");
-        checkExpected(db.getLibraryEntry(store, id), expectedEntry);
-        db.updateLibraryEntry(store, id, updates);
+        checkExpected(db.getLibraryEntry(store, id, owner), expectedEntry);
+        db.updateLibraryEntry(store, id, updates, owner);
         return libraryEntry(id);
       }),
     }),
@@ -120,10 +124,14 @@ export function createBackloggedRegistry(
       input: idInput.extend({ expected, returnSnapshot: z.boolean().optional() }),
       run: ({ igdbId: gameId, expected: expectedEntry, returnSnapshot }) => db.transaction(store, () => {
         const game = db.getGameByIgdbId(store, gameId);
-        const entry = game ? db.getLibraryEntry(store, game.id) : null;
+        const entry = game ? db.getLibraryEntry(store, game.id, owner) : null;
         checkExpected(entry, expectedEntry);
         if (!entry || !game) return { removed: false };
-        db.removeFromLibrary(store, game.id);
+        // only the old single-library build saved longer notes; Restore would refuse this snapshot
+        if (returnSnapshot && (entry.notes?.length ?? 0) > noteLimit) {
+          throw new ActionError(422, "note_too_long", "This game's note is over 20,000 characters, so removing it could not be undone. Shorten the note, then remove the game.");
+        }
+        db.removeFromLibrary(store, game.id, owner);
         const { gameId: _gameId, ...snapshot } = entry;
         return returnSnapshot ? { removed: true, snapshot } : { removed: true };
       }),
@@ -136,7 +144,7 @@ export function createBackloggedRegistry(
       input: idInput.extend({ snapshot: librarySnapshot }),
       run: ({ igdbId: gameId, snapshot }) => db.transaction(store, () => {
         const game = db.getGameByIgdbId(store, gameId);
-        if (!game || !db.restoreLibraryEntry(store, game.id, snapshot)) throw libraryChanged();
+        if (!game || !db.restoreLibraryEntry(store, game.id, snapshot, owner)) throw libraryChanged();
         return libraryEntry(game.id);
       }),
     }),
@@ -147,13 +155,13 @@ export function createBackloggedRegistry(
       mutates: false,
       input: z.strictObject({}),
       run: () => {
-        const { total, avg_rating, total_hours, ...byStatus } = db.getLibraryStats(store);
+        const { total, avg_rating, total_hours, ...byStatus } = db.getLibraryStats(store, owner);
         return {
           totalGames: total,
           byStatus,
           averageRating: avg_rating,
           totalHoursPlayed: total_hours ?? 0,
-          topGenres: db.getTopGenres(store),
+          topGenres: db.getTopGenres(store, undefined, owner),
         };
       },
     }),
@@ -163,7 +171,7 @@ export function createBackloggedRegistry(
       summary: "List library categories.",
       mutates: false,
       input: z.strictObject({}),
-      run: () => db.getCategories(store),
+      run: () => db.getCategories(store, owner),
     }),
     defineAction({
       name: "category.create",
@@ -176,10 +184,10 @@ export function createBackloggedRegistry(
         color: z.string().regex(/^#[0-9a-f]{6}$/i).optional(),
       }),
       run: ({ name, description, color }) => db.transaction(store, () => {
-        if (db.getCategories(store).some((category) => category.name === name)) {
+        if (db.getCategories(store, owner).some((category) => category.name === name)) {
           throw new ActionError(409, "category_exists", "Category already exists.");
         }
-        return { categoryId: db.createCategory(store, name, description, color) };
+        return { categoryId: db.createCategory(store, name, description, color, owner) };
       }),
     }),
     defineAction({
@@ -191,11 +199,11 @@ export function createBackloggedRegistry(
       run: ({ igdbId: gameId, categoryId, enabled = true }) => db.transaction(store, () => {
         const game = db.getGameByIgdbId(store, gameId);
         if (!game) throw new ActionError(404, "game_not_found", "Game has not been cached.");
-        if (!db.getCategories(store).some(({ id }) => id === categoryId)) {
+        if (!db.getCategories(store, owner).some(({ id }) => id === categoryId)) {
           throw new ActionError(404, "category_not_found", "Category not found.");
         }
         const setTag = enabled ? db.addGameToCategory : db.removeGameFromCategory;
-        setTag(store, game.id, categoryId);
+        setTag(store, game.id, categoryId, owner);
         return { categoryId, enabled };
       }),
     }),
@@ -218,6 +226,10 @@ export function createBackloggedRegistry(
         limit: pageSize,
       }),
       run: async ({ type, genre, limit }) => {
+        if (catalogOnly) return db.searchGames(store, "")
+          .filter(game => !genre || game.genres.some(value => value.toLowerCase() === genre.toLowerCase()))
+          .sort((a, b) => type === "recent" ? (b.releaseDate ?? 0) - (a.releaseDate ?? 0) : (b.rating ?? 0) - (a.rating ?? 0))
+          .slice(0, limit).map(forClient);
         if (genre) return (await igdb.getGamesByGenre(genre, limit)).map(forClient);
         const discover = type === "recent" ? igdb.getRecentGames : igdb.getPopularGames;
         return (await discover(limit)).map(forClient);
@@ -240,7 +252,7 @@ export function createBackloggedRegistry(
       run: async ({ igdbId: gameId }) => {
         const game = await findGame(gameId);
         return "id" in game
-          ? { game, library: db.getLibrary(store, undefined, game.id)[0] ?? null }
+          ? { game, library: db.getLibrary(store, { gameId: game.id, owner })[0] ?? null }
           : { game: forClient(game), library: null };
       },
     }),
@@ -255,7 +267,7 @@ export function createBackloggedRegistry(
         if (backfilling) throw new ActionError(409, "backfill_running", "A metadata backfill is already running.");
         backfilling = true;
         try {
-          const ids = db.gamesForBackfill(store, limit, refresh);
+          const ids = db.gamesForBackfill(store, limit, refresh, owner);
           const missing: number[] = [];
           let updated = 0;
           for (let offset = 0; offset < ids.length; offset += 40) {
@@ -283,21 +295,29 @@ export function createBackloggedRegistry(
       run: async ({ igdbId: gameId, context }) => {
         const game = await findGame(gameId);
         return db.transaction(store, () => ({
-          id: db.logRecommendation(store, "id" in game ? game.id : db.upsertGame(store, game), context),
+          id: db.logRecommendation(store, "id" in game ? game.id : db.upsertGame(store, game), context, owner),
         }));
       },
     }),
     defineAction({
       name: "recommendation.respond",
       area: "recommendations",
-      summary: "Record the user's response to a recommendation using the recommendation log ID.",
+      summary: "Record the user's response to a recommendation using the recommendation log ID. A null response reopens it.",
       mutates: true,
-      input: z.strictObject({ id: z.number().int().positive(), response: recommendationResponse }),
-      run: ({ id, response }) => db.transaction(store, () => {
-        db.updateRecommendationResponse(store, id, response);
-        const recommendation = db.getRecommendation(store, id);
-        if (!recommendation) throw new ActionError(404, "recommendation_not_found", "Recommendation log entry not found.");
-        return recommendation;
+      input: z.strictObject({
+        id: z.number().int().positive(),
+        response: recommendationResponse.nullable(),
+        // the response this replaces, so an undo cannot reopen an answer given elsewhere since
+        expected: recommendationResponse.nullable().optional(),
+      }),
+      run: ({ id, response, expected: previous }) => db.transaction(store, () => {
+        const current = db.getRecommendation(store, id, owner);
+        if (!current) throw new ActionError(404, "recommendation_not_found", "Recommendation log entry not found.");
+        if (previous !== undefined && current.response !== previous) {
+          throw new ActionError(409, "recommendation_changed", "This suggestion was answered again elsewhere, so it was left as it is.");
+        }
+        db.updateRecommendationResponse(store, id, response, owner);
+        return db.getRecommendation(store, id, owner)!;
       }),
     }),
     defineAction({
@@ -306,8 +326,8 @@ export function createBackloggedRegistry(
       summary: "Read recent game recommendations, their context and the user's responses.",
       mutates: false,
       input: z.strictObject({ limit: pageSize }),
-      run: ({ limit }) => db.getRecentRecommendations(store, limit),
+      run: ({ limit }) => db.getRecentRecommendations(store, limit, owner),
     }),
     ...(extend?.(store) ?? []),
-  ]);
+  ].filter(action => owner === undefined || action.name !== "game.backfill"), { allow: beforeAction });
 }

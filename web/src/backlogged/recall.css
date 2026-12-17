@@ -44,9 +44,6 @@
   .recall-batch-choice[aria-pressed='true']:hover { background: var(--ink); }
 }
 .recall-batch-choice:disabled { opacity: .55; }
-.recall-batch-form label { display: grid; gap: 4px; min-width: 0; font-size: .85rem; font-weight: 700; }
-.recall-batch-form input { width: min(100%, 14rem); min-height: 36px; border: 2px solid var(--ink); border-radius: 6px; padding: 4px 8px; background: white; font-size: 1rem; }
-.recall-batch-form input[type='number'] { width: 7rem; }
 
 /* ---------- progress ---------- */
 

@@ -7,7 +7,9 @@
  * not on the shelf is logged as an open recommendation, so Recall's Discover queue asks about it.
  */
 import "dotenv/config";
-import { readFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { z } from "zod";
 import { createBackloggedRegistry } from "./actions.js";
 import * as db from "./db/index.js";
@@ -30,7 +32,18 @@ const [path, flag] = process.argv.slice(2);
 if (!path) throw new Error("Usage: npx tsx src/import-plan.ts <plan.json> [--apply]");
 const apply = flag === "--apply";
 const plan = planSchema.parse(JSON.parse(readFileSync(path, "utf8")));
-const store = db.getDb();
+// a dry run must not run the open-time migrations on the real file, so it reads a private copy
+const scratch = apply ? null : mkdtempSync(join(tmpdir(), "backlogged-plan-"));
+function preview(dir: string) {
+  const source = db.openExisting(process.env.BACKLOGGED_DB ?? db.defaultDbPath, { readOnly: true });
+  try {
+    source.prepare("VACUUM INTO ?").run(join(dir, "preview.db"));
+  } finally {
+    source.close();
+  }
+  return db.getDb(join(dir, "preview.db"));
+}
+const store = scratch ? preview(scratch) : db.getDb();
 const registry = createBackloggedRegistry(store);
 const run = (name: string, input: object) => registry.run(name, input, undefined);
 
@@ -75,3 +88,4 @@ for (const [kind, lines] of Object.entries(report)) {
   for (const line of lines) console.log(`  ${line}`);
 }
 store.close();
+if (scratch) rmSync(scratch, { recursive: true, force: true });

@@ -130,10 +130,21 @@ function DiscoverDeck() {
   }
 
   // an answer to a logged suggestion closes it, so the Suggested queue only holds open ones
-  function respond(game: RecallGame, response: Response) {
-    if (!game.recommendation) return;
-    void action('recommendation.respond', { id: game.recommendation.id, response })
-      .catch(error => notify.error(`Couldn’t close the suggestion for ${game.name}. ${errorMessage(error)}`));
+  function respond(game: RecallGame, response: Response): Promise<boolean> {
+    if (!game.recommendation) return Promise.resolve(false);
+    return action('recommendation.respond', { id: game.recommendation.id, response }).then(() => true, error => {
+      notify.error(`Couldn’t close the suggestion for ${game.name}. ${errorMessage(error)}`);
+      return false;
+    });
+  }
+
+  // undoing the shelf change reopens the suggestion too, unless it was answered again elsewhere meanwhile
+  function reopen(game: RecallGame, response: Response, closing: () => Promise<boolean> | undefined) {
+    return async () => {
+      if (!game.recommendation || !(await closing())) return;
+      await action('recommendation.respond', { id: game.recommendation.id, response: null, expected: response })
+        .catch(error => notify.error(`Couldn’t reopen the suggestion for ${game.name}. ${errorMessage(error)}`));
+    };
   }
 
   async function save(card: DeckCard, changes: RatingChanges, opened: RatingEntry | null) {
@@ -144,8 +155,10 @@ function DiscoverDeck() {
     seenGames.add(id);
     answered(id);
     try {
-      const saved = await change(game, changes, opened);
-      if (saved) respond(game, responseFor(changes.status));
+      const response = responseFor(changes.status);
+      let closing: Promise<boolean> | undefined;
+      const saved = await change(game, changes, opened, game.recommendation && { undo: reopen(game, response, () => closing) });
+      if (saved) closing = respond(game, response);
       return saved;
     } finally {
       saving.current.delete(id);
@@ -165,7 +178,7 @@ function DiscoverDeck() {
         seenGames.add(game.igdbId);
         answered(game.igdbId);
         pass(game.igdbId);
-        respond(game, 'maybe_later');
+        void respond(game, 'maybe_later');
       } },
       { key: 'x', label: statusAction.skipped ?? statusLabel.skipped, run: api => void api.save({ status: 'skipped' }) },
       { key: 'w', label: statusAction.wishlist ?? statusLabel.wishlist, run: api => void api.save({ status: 'wishlist' }) },
@@ -183,7 +196,7 @@ function DiscoverDeck() {
       {choices.map(choice => <button key={choice.mode} type="button" className="recall-batch-choice" aria-pressed={mode === choice.mode} onClick={() => chooseMode(choice.mode)}>{choice.label}</button>)}
       {(mode === 'favorites' || mode === 'recommended') && <button className="recall-batch-choice recall-batch-new" type="button" aria-busy={switching || undefined} disabled={switching} onClick={() => load({ mode })}>New batch</button>}
     </div>
-    {(mode === 'year' || mode === 'genre') && <form className="recall-batch-form" onSubmit={event => {
+    {(mode === 'year' || mode === 'genre') && <form className="recall-batch-form field-form" onSubmit={event => {
       event.preventDefault();
       if (mode === 'year') load({ mode, year: Number(year) });
       if (mode === 'genre' && genre.trim()) load({ mode, genre: genre.trim() });
